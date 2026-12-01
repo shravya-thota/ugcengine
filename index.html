@@ -1,0 +1,2303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>UGC Studio Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          cream:  '#FAF8F5',
+          card:   '#FFFFFF',
+          hair:   '#EAE5DC',
+          hair2:  '#F2EEE7',
+          ink:    '#1C1917',
+          taupe:  '#78716C',
+          terra:  '#C86D51',
+          terradk:'#B35B40',
+          terrabg:'#FBF1EC',
+          sage:   '#5F7A61',
+          sagebg: '#EFF3EE'
+        },
+        fontFamily: {
+          serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+          sans:  ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif']
+        },
+        boxShadow: {
+          soft:  '0 1px 2px rgba(28,25,23,0.04), 0 8px 24px -12px rgba(28,25,23,0.10)',
+          lift:  '0 2px 4px rgba(28,25,23,0.05), 0 18px 44px -18px rgba(28,25,23,0.18)'
+        }
+      }
+    }
+  }
+</script>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+<style>
+  html, body { background:#FAF8F5; }
+  body { font-family:'Plus Jakarta Sans', system-ui, sans-serif; color:#1C1917; -webkit-font-smoothing:antialiased; }
+  h1,h2,h3,.font-serif { font-family:'Instrument Serif', Georgia, serif; font-weight:400; letter-spacing:-0.01em; }
+  ::-webkit-scrollbar { width:10px; height:10px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:#E3DCD1; border-radius:99px; border:3px solid #FAF8F5; }
+  ::-webkit-scrollbar-thumb:hover { background:#CFC5B6; }
+  input, textarea, select, button { font-family:inherit; }
+  input:focus, textarea:focus, select:focus { outline:none; }
+  .fade-in { animation: fadeIn .45s cubic-bezier(.2,.7,.3,1) both; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(6px);} to {opacity:1; transform:none;} }
+  .pulse-ring { animation: pulseRing 1.6s ease-in-out infinite; }
+  @keyframes pulseRing { 0%,100%{ box-shadow:0 0 0 0 rgba(200,109,81,.35);} 50%{ box-shadow:0 0 0 7px rgba(200,109,81,0);} }
+  .shimmer { background:linear-gradient(90deg,#F4EFE8 0%,#FBF8F4 50%,#F4EFE8 100%); background-size:200% 100%; animation:sh 1.5s linear infinite; }
+  @keyframes sh { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+  .paper { background-image:radial-gradient(#EDE7DD 0.6px, transparent 0.6px); background-size:22px 22px; }
+  details > summary { list-style:none; cursor:pointer; }
+  details > summary::-webkit-details-marker { display:none; }
+  /* Masks the API key without using a password field (see ApiModal). */
+  .masked-key { -webkit-text-security: disc; text-security: disc; letter-spacing:0.08em; }
+  @supports not (-webkit-text-security: disc) {
+    .masked-key { color: transparent; text-shadow: 0 0 7px rgba(28,25,23,0.65); }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+/* ══════════════════════════════════════════════════════════════════
+   ICONS — Lucide (UMD) wrapped as a React component
+   ══════════════════════════════════════════════════════════════════ */
+/* Lucide ships each icon as a nested tuple: [tag, attrs, children]. Walk it into React nodes. */
+function lucideNode(node, key) {
+  if (typeof node === "string") return node;
+  if (!Array.isArray(node)) return null;
+  const tag = node[0], attrs = node[1] || {}, kids = node[2];
+  if (typeof tag !== "string") return null;
+  const props = { key };
+  Object.keys(attrs).forEach(k => {
+    if (k === "key") return;
+    const camel = k.replace(/-([a-z])/g, (m, p) => p.toUpperCase());
+    props[camel === "class" ? "className" : camel] = attrs[k];
+  });
+  const children = Array.isArray(kids) ? kids.map((c, i) => lucideNode(c, i)).filter(Boolean) : null;
+  return React.createElement(tag, props, children && children.length ? children : undefined);
+}
+
+function Icon({ name, size = 16, className = "", strokeWidth = 1.75 }) {
+  const base = {
+    width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", className, "aria-hidden": "true"
+  };
+  let node = null;
+  try {
+    const set = (window.lucide && (window.lucide.icons || window.lucide)) || {};
+    node = set[name];
+    if (node && node.default) node = node.default;
+  } catch (e) { node = null; }
+
+  let kids = null;
+  if (Array.isArray(node)) {
+    // ["svg", attrs, children]  vs  [[tag, attrs], [tag, attrs], …]
+    kids = (typeof node[0] === "string" && node[0].toLowerCase() === "svg") ? node[2] : node;
+  }
+  if (!Array.isArray(kids) || !kids.length) {
+    return React.createElement("svg", base, React.createElement("circle", { cx: 12, cy: 12, r: 9 }));
+  }
+  return React.createElement("svg", base, kids.map((c, i) => lucideNode(c, i)).filter(Boolean));
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   CONSTANTS
+   ══════════════════════════════════════════════════════════════════ */
+const LS = {
+  creds:"ugcse.creds",       // { keys: {providerId: key}, models: {providerId: modelId}, cfAccount: "" }
+  key:  "ugcse.apiKey",      // legacy single-key store, migrated on load
+  prov: "ugcse.provider",
+  brief:"ugcse.brief",
+  shots:"ugcse.shotsChecked"
+};
+
+const CAST_OPTIONS = [
+  { id: "me",        label: "Me (A-Roll)",       icon: "User" },
+  { id: "hands",     label: "Hands-Only Demo",   icon: "Hand" },
+  { id: "husband",   label: "Husband (B-Roll)",  icon: "Users" },
+  { id: "dog",       label: "Dog (B-Roll)",      icon: "PawPrint" },
+  { id: "bathroom",  label: "Bathroom/Vanity",   icon: "Bath" },
+  { id: "kitchen",   label: "Kitchen",           icon: "CookingPot" },
+  { id: "living",    label: "Living Room",       icon: "Sofa" },
+  { id: "outdoors",  label: "Outdoors/Walk",     icon: "Trees" }
+];
+
+const DEFAULT_PILLARS = "Skincare & Beauty, Wellness & Fitness, Kitchen & Home, Pets";
+
+/* Cast list = the built-in chips plus whatever the creator has added themselves. */
+function allCast(b) {
+  return CAST_OPTIONS.concat(((b && b.customCast) || []).map(c => ({ ...c, custom: true })));
+}
+function castLabels(b) {
+  const all = allCast(b);
+  return (b.cast || []).map(id => (all.find(c => c.id === id) || {}).label).filter(Boolean);
+}
+
+/* Spoken cadence runs about 2.5 words a second, so any duration gets a usable band. */
+const WORD_BANDS = { 15: "35–42 words", 30: "75–85 words", 45: "110–125 words", 60: "150–165 words" };
+function wordBand(sec) {
+  const s = Number(sec) || 30;
+  if (WORD_BANDS[s]) return WORD_BANDS[s];
+  return `${Math.round(s * 2.3)}–${Math.round(s * 2.8)} words`;
+}
+function beatCount(sec) {
+  const s = Number(sec) || 30;
+  return Math.max(3, Math.min(9, Math.round(4 + (s - 15) / 15)));
+}
+
+const EMPTY_BRIEF = {
+  productName: "",
+  productDetails: "",
+  brandBrief: "",
+  dealType: "paid",
+  videoCount: 3,
+  videoLength: 30,
+  hookVariations: 3,
+  cast: ["me", "hands", "bathroom"],
+  customCast: [],
+  pillars: DEFAULT_PILLARS
+};
+
+const SAMPLE_BRIEF = {
+  productName: "Lumera Barrier Repair Ceramide Serum",
+  productDetails:
+    "$48 / 30ml. Fragrance-free ceramide + squalane serum for a compromised moisture barrier. Key benefits: visibly calms redness in 7 days, 24-hour hydration, non-comedogenic, layers under SPF without pilling. Dermatologist-tested, vegan. Link: lumeraskin.com/barrier-serum",
+  brandBrief:
+    "Goal: drive first-purchase conversions from a cold TikTok + Meta audience of women 28–40 who have tried 'everything' for dryness and sensitivity. We want authentic, de-influenced, routine-led storytelling — not polished ad copy. Must show texture and absorption. Mention the 60-day money-back guarantee. Avoid before/after medical claims. Deliverables will run as Spark Ads for 60 days.",
+  dealType: "paid",
+  videoCount: 3,
+  videoLength: 30,
+  hookVariations: 3,
+  cast: ["me", "hands", "bathroom", "dog"],
+  customCast: [],
+  pillars: DEFAULT_PILLARS
+};
+
+/* ──────────────────────────────────────────────────────────────────
+   DEMO SUITE — a complete 9-agent output for SAMPLE_BRIEF, so the
+   whole UI can be exercised with no API key. Delivered in the same
+   three parts the live engine returns.
+   ────────────────────────────────────────────────────────────────── */
+const DEMO_SUITE = {
+  partA: {
+    agent1: {
+      pillarBridge: "Barrier repair sits at the centre of the Skincare & Beauty pillar, but the stronger story is the overlap with Wellness: a wrecked moisture barrier is a recovery problem, not a product problem. Framing Lumera as the step that lets skin rest nightly keeps the content on-brand for an audience that already trusts this creator on sleep, training recovery and slow evenings — and the dog on the bathroom floor is what makes it a life rather than a shelfie.",
+      positioning: "The one step you stop rotating, so your skin finally gets a chance to settle.",
+      videoAngles: [
+        { videoNumber: 1, angleName: "Paid Direct-Response Ad — The 7-Day Barrier Reset", whyItWorks: "Cold TikTok audiences need the problem named in the first second. Leading with stinging water is visceral, specific and instantly sorts the 28–40 sensitive-skin viewer from everyone scrolling past.", brandKpi: "First-purchase conversion from cold traffic", pillar: "Skincare & Beauty" },
+        { videoNumber: 2, angleName: "Aesthetic Routine — The Three Minutes I Protect", whyItWorks: "The brief asks for routine-led storytelling. A wind-down sequence shows texture and absorption naturally, and carries the Wellness pillar without a single wellness claim.", brandKpi: "Watch time and saves, feeding Spark Ads retargeting pools", pillar: "Wellness & Fitness" },
+        { videoNumber: 3, angleName: "De-Influencing — What Left My Shelf", whyItWorks: "The audience has 'tried everything', so the most persuasive move is subtraction. Counting products off the shelf earns the recommendation instead of asserting it, which is exactly the de-influenced tone the brand asked for.", brandKpi: "Comment-rate and sentiment, lowering cold-audience CPA", pillar: "Skincare & Beauty" }
+      ],
+      clientUpsells: [
+        { item: "Raw unedited footage", why: "They are running Spark Ads for 60 days and will want their in-house team cutting fresh variants without rebooking a shoot.", priceAdd: "+$250–$400" },
+        { item: "90-day paid usage extension", why: "The brief already states a 60-day run. Quote the 90-day window up front so the extension conversation happens before the ads are live, not after.", priceAdd: "+40% of base" },
+        { item: "3 additional hook variants", why: "Hook fatigue hits around day 10 on a cold audience. Pre-selling spare hooks is cheaper for them than a reshoot.", priceAdd: "+$120 each" },
+        { item: "Static frames pulled for Meta", why: "The macro hero shots crop beautifully to 4:5 stills; most brands do not realise they can buy these from footage they already paid for.", priceAdd: "+$150 for 6 stills" }
+      ],
+      organicDoubleDip: [
+        { platform: "ShopMy", play: "Build a 'Barrier Repair Shelf' collection with the serum plus the cleanser and SPF shown in the B-roll.", revenueNote: "Commission on the full routine, not just the paid product" },
+        { platform: "Amazon Storefront", play: "Add the tripod, macro lens and the ceramic tray used in the flat-lay to a 'What I film with' idea list linked from the repost.", revenueNote: "Converts the behind-the-scenes audience" },
+        { platform: "LTK", play: "Post the vanity-shelf still as a shoppable image three weeks after the paid flight ends, when exclusivity lapses.", revenueNote: "Second monetisation of footage already paid for" },
+        { platform: "TikTok Shop", play: "Only if the brand lists; otherwise pin the honest-review cut to the profile and drive to the affiliate link in bio.", revenueNote: "Check the contract's exclusivity clause first" }
+      ]
+    },
+    agent2: {
+      hooks: [
+        { videoNumber: 1, angleName: "Paid Direct-Response Ad — The 7-Day Barrier Reset", variations: [
+          { type: "Curiosity / Pattern Interrupt", spokenLine: "My skin barrier was so wrecked that water stung.", onScreenText: "Water. Stung. My. Face.", visualAction: "Cupping water to the face at the sink, then a flinch and a cut to the mirror — no product in frame yet.", trigger: "A sensation the viewer has felt but never heard named out loud stops the thumb before the product does." },
+          { type: "Relatable Pain Point", spokenLine: "Eleven products and my cheeks were still red by noon.", onScreenText: "Still red by noon", visualAction: "Hand sweeps across a crowded vanity shelf, knocking two bottles aside, landing on bare counter.", trigger: "Names the exact failure state of someone who has already spent money trying to fix this." },
+          { type: "Sensory / Macro ASMR", spokenLine: "Three drops, pressed into damp skin. That's the whole step.", onScreenText: "Three drops. Damp skin.", visualAction: "Macro: a single drop swelling at the dropper tip and releasing onto a fingertip, shot at 60fps.", trigger: "Texture close-ups hold attention pre-cognitively; the viewer stays to watch the drop land." }
+        ]},
+        { videoNumber: 2, angleName: "Aesthetic Routine — The Three Minutes I Protect", variations: [
+          { type: "Curiosity / Pattern Interrupt", spokenLine: "The three minutes I protect at the end of every day.", onScreenText: "The three protected minutes", visualAction: "Overhead light clicks off, a small lamp clicks on, hands enter the warm pool of light.", trigger: "Promises a ritual rather than a product, which reads as a confession instead of an ad." },
+          { type: "Relatable Pain Point", spokenLine: "By ten pm my face feels like paper.", onScreenText: "Tight by 10pm", visualAction: "A-roll, no makeup, pressing two fingers into a dry cheek and letting the skin resist.", trigger: "A physical demonstration of tightness is more credible than any adjective." },
+          { type: "Sensory / Macro ASMR", spokenLine: "It sinks in before the dog finishes circling his bed.", onScreenText: "Absorbs in seconds", visualAction: "Macro of serum spreading and disappearing on the back of the hand, with the dog blurred in the background.", trigger: "A homely, unbuyable detail signals this is a real evening and not a set." }
+        ]},
+        { videoNumber: 3, angleName: "De-Influencing — What Left My Shelf", variations: [
+          { type: "Curiosity / Pattern Interrupt", spokenLine: "I'm not telling you to buy more. I'm telling you to buy less.", onScreenText: "Buy less, not more", visualAction: "Lifting four bottles off the shelf one at a time and setting them out of frame.", trigger: "An anti-sell from someone who is clearly being paid reframes the whole video as honest." },
+          { type: "Relatable Pain Point", spokenLine: "My routine got longer and my skin got worse.", onScreenText: "More steps. Worse skin.", visualAction: "Slow pan across a packed shelf, ending on a tired face in the mirror.", trigger: "Reverses the assumption the category is built on, which is inherently arresting." },
+          { type: "Sensory / Macro ASMR", spokenLine: "This is the one bottle that never left the shelf.", onScreenText: "The one that stayed", visualAction: "Macro: fingertip wiping dust from the shoulder of the bottle, label held just out of focus.", trigger: "Longevity is the proof a sceptical, de-influenced audience actually weighs." }
+        ]}
+      ]
+    },
+    agent3: {
+      scripts: [
+        { videoNumber: 1, title: "The 7-Day Barrier Reset", angleName: "Paid Direct-Response Ad", durationSec: 30, wordCount: 79, toneNote: "Low, matter-of-fact. The first line is almost thrown away.",
+          beats: [
+            { timestamp: "[0:00-0:03 Hook]", roll: "A-Roll", line: "My barrier was so wrecked that water stung my face.", direction: "Straight to lens, no smile. Still wet from the sink — the flinch has to be real, so film this first take." },
+            { timestamp: "[0:03-0:09 Problem]", roll: "A-Roll + VO", line: "Every gentle thing I tried still left my cheeks red and tight by noon.", direction: "Hold eyeline for the first half, then let the VO carry over a shot of the crowded shelf." },
+            { timestamp: "[0:09-0:17 Solution/Demo]", roll: "Voiceover", line: "Three drops of this ceramide and squalane serum, pressed into damp skin. No fragrance, and nothing that pills under my SPF.", direction: "Macro throughout. Dispense, press, then the SPF layer going over the top — the no-pilling claim has to be shown, not stated." },
+            { timestamp: "[0:17-0:24 Proof]", roll: "A-Roll", line: "A week in, the redness around my nose calmed down enough that I skipped colour corrector.", direction: "Daylight, bare skin, slight turn to show the nose area. No filter, no smoothing." },
+            { timestamp: "[0:24-0:30 CTA]", roll: "A-Roll", line: "It's forty-eight dollars with a sixty-day guarantee. Link's in my bio.", direction: "Relaxed, already half turning away. Underselling the close is what keeps the whole thing credible." }
+          ], ctaLine: "Forty-eight dollars, sixty-day guarantee, link in bio." },
+        { videoNumber: 2, title: "The Three Minutes I Protect", angleName: "Aesthetic Routine", durationSec: 30, wordCount: 78, toneNote: "Quiet, unhurried, almost spoken to yourself.",
+          beats: [
+            { timestamp: "[0:00-0:03 Hook]", roll: "A-Roll", line: "The three minutes I protect at the end of every day.", direction: "Lamp-lit, side light only. Deliver it while reaching for the cleanser, not while looking at the camera." },
+            { timestamp: "[0:03-0:10 Problem]", roll: "Voiceover", line: "By ten pm my skin is usually tight from a day of air conditioning and screens.", direction: "VO over B-roll of the laptop closing and the bathroom light going on." },
+            { timestamp: "[0:10-0:18 Solution/Demo]", roll: "Voiceover", line: "Cleanse, mist, then three drops pressed in while my face is still damp. It sinks in before the dog has finished circling his bed.", direction: "Macro on the press-in, then a wide with the dog settling in the doorway. Do not stage the dog — film three takes and keep whichever one he walks through." },
+            { timestamp: "[0:18-0:25 Proof]", roll: "A-Roll", line: "I wake up and my cheeks feel cushioned instead of papery.", direction: "Morning light, different top, so the overnight gap reads visually." },
+            { timestamp: "[0:25-0:30 CTA]", roll: "A-Roll", line: "Forty-eight dollars, and they refund you at sixty days. It's linked below.", direction: "Conversational throwaway. Keep hands busy with the bottle." }
+          ], ctaLine: "Forty-eight dollars, refundable at sixty days, linked below." },
+        { videoNumber: 3, title: "What Left My Shelf", angleName: "De-Influencing / Honest Review", durationSec: 30, wordCount: 78, toneNote: "Direct and slightly wry. This one earns the sale by refusing to sell.",
+          beats: [
+            { timestamp: "[0:00-0:03 Hook]", roll: "A-Roll", line: "I'm not telling you to buy more skincare. I'm telling you to buy less.", direction: "Straight to lens, arms already reaching for the shelf." },
+            { timestamp: "[0:03-0:10 Problem]", roll: "A-Roll", line: "I had eleven products on this shelf and my skin was worse than when I had three.", direction: "Remove bottles as you speak, one per clause. Let them clatter — keep the live audio." },
+            { timestamp: "[0:10-0:18 Solution/Demo]", roll: "Voiceover", line: "This stayed. Ceramides and squalane, no fragrance, no actives fighting each other. It's the one step I stopped rotating.", direction: "Macro: the bottle alone on an empty shelf, then the dropper. Negative space is the whole point of the frame." },
+            { timestamp: "[0:18-0:25 Proof]", roll: "Voiceover", line: "Seven days in, less redness. Six weeks in, I'd replaced four products with this one.", direction: "VO over the before-shelf and after-shelf wides, cut hard between them." },
+            { timestamp: "[0:25-0:30 CTA]", roll: "A-Roll", line: "Forty-eight dollars. Sixty-day guarantee, so it's a cheap experiment.", direction: "Shrug it off. No urgency, no discount-code energy." }
+          ], ctaLine: "Forty-eight dollars with a sixty-day guarantee — a cheap experiment." }
+      ]
+    }
+  },
+
+  partB: {
+    agent4: {
+      shootSummary: "Everything is shot at the bathroom vanity in one sitting — roughly 2 hours 10 minutes including setup. Attack it in three passes: all A-roll while your face is fresh and the light is even, then swap to the macro lens and never swap back, then the ambient and dog pass last, when the dog has settled and you can afford to wait for him.",
+      batches: [
+        { batchName: "Pass 1 — Vanity, Wide Tripod (all A-roll)", location: "Bathroom / Vanity", lensSetup: "Native wide, 4K/24fps", setupTime: "12 min", shootTime: "45 min", lightingSetup: "Key: softbox camera-left at 45°, just above eyeline. Fill: white foam board camera-right at chest height. Kill the overhead vanity bulbs entirely — they cast the green under-eye shadow that makes bare skin read as tired.",
+          shots: [
+            { shotNumber: "1.1", videoNumbers: "1", lensSetup: "Wide, tripod, 4K/24fps", framingLighting: "Chest-up, centred, mirror just out of frame", action: "Cup water to the face at the sink, flinch, straighten up and deliver the stinging-water hook. Film the real first reaction.", duration: "6-8s", fps: "4K/24fps", macroHero: false, reusable: false },
+            { shotNumber: "1.2", videoNumbers: "1, 3", lensSetup: "Wide, tripod, 4K/24fps", framingLighting: "Chest-up, same mark, bare skin, even key", action: "Deliver the problem and proof lines straight to lens. Shoot three takes of each at different energies.", duration: "25s total", fps: "4K/24fps", macroHero: false, reusable: true },
+            { shotNumber: "1.3", videoNumbers: "3", lensSetup: "Wide, tripod, 4K/24fps", framingLighting: "Waist-up, shelf fully in frame camera-left", action: "Lift four bottles off the shelf one at a time while speaking. Keep live audio for the clatter.", duration: "10s", fps: "4K/24fps", macroHero: false, reusable: false },
+            { shotNumber: "1.4", videoNumbers: "1, 2, 3", lensSetup: "Wide, tripod, 4K/24fps", framingLighting: "Chest-up, bottle in hand at lower third", action: "Three CTA takes back to back — bio version, below version, guarantee version. This is the Agent 8 remix fuel.", duration: "18s total", fps: "4K/24fps", macroHero: false, reusable: true },
+            { shotNumber: "1.5", videoNumbers: "1, 2", lensSetup: "Wide, tripod, 4K/24fps", framingLighting: "Window key only, different top, morning", action: "Morning proof take — bare face, slight turn to camera-right to show the nose and cheek area.", duration: "8s", fps: "4K/24fps", macroHero: false, reusable: true }
+          ] },
+        { batchName: "Pass 2 — Vanity, Macro Lens (texture heroes)", location: "Bathroom / Vanity", lensSetup: "Clip-on macro, 4K/60fps", setupTime: "8 min", shootTime: "40 min", lightingSetup: "Move the softbox to a hard camera-right raker about 30cm from the surface and feather it across the counter. Raking light is what makes a clear serum read as liquid instead of as glass. Fill drops to a small mirror tile.",
+          shots: [
+            { shotNumber: "2.1", videoNumbers: "1, 2, 3", lensSetup: "Macro, tripod, 4K/60fps", framingLighting: "Dropper tip filling the upper third, dark tile behind", action: "A single drop swells at the dropper tip, hangs, then releases onto a fingertip. Shoot eight takes — you need one clean release.", duration: "4s", fps: "4K/60fps", macroHero: true, reusable: true },
+            { shotNumber: "2.2", videoNumbers: "1, 2", lensSetup: "Macro, tripod, 4K/60fps", framingLighting: "Back of hand filling frame, raking light from camera-right", action: "Serum spreads and vanishes into damp skin. Let the shot run four seconds past absorption so the edit can choose the moment.", duration: "6s", fps: "4K/60fps", macroHero: true, reusable: true },
+            { shotNumber: "2.3", videoNumbers: "1", lensSetup: "Macro, tripod, 4K/60fps", framingLighting: "Cheekbone in profile, shallow focus", action: "SPF layering over the serum — press, do not rub — proving the no-pilling claim on camera.", duration: "5s", fps: "4K/60fps", macroHero: true, reusable: false },
+            { shotNumber: "2.4", videoNumbers: "3", lensSetup: "Macro, tripod, 4K/60fps", framingLighting: "Bottle shoulder, label deliberately soft", action: "Fingertip wipes dust from the shoulder of the bottle. Sell the longevity, keep the label out of focus until the last frame.", duration: "4s", fps: "4K/60fps", macroHero: true, reusable: false },
+            { shotNumber: "2.5", videoNumbers: "2, 3", lensSetup: "Macro, tripod, 4K/60fps", framingLighting: "Empty shelf, bottle alone, negative space camera-left", action: "Slow push-in on the bottle on the cleared shelf. Move the tripod head by hand, 3cm over 5 seconds.", duration: "5s", fps: "4K/60fps", macroHero: true, reusable: true }
+          ] },
+        { batchName: "Pass 3 — Ambient & Dog B-roll", location: "Bathroom / Vanity and doorway", lensSetup: "Native wide, 4K/60fps", setupTime: "5 min", shootTime: "20 min", lightingSetup: "Lamp only, softbox off. Let it go warm and slightly underexposed — this pass is texture and mood, not a product demo.",
+          shots: [
+            { shotNumber: "3.1", videoNumbers: "2", lensSetup: "Wide, tripod, 4K/60fps", framingLighting: "Doorway in focus, vanity soft in foreground", action: "Dog walks in and circles his bed. Set the tripod, start recording, and wait — three attempts, keep whichever is unforced.", duration: "8s", fps: "4K/60fps", macroHero: false, reusable: false },
+            { shotNumber: "3.2", videoNumbers: "2", lensSetup: "Wide, tripod, 4K/60fps", framingLighting: "Overhead light switching off, lamp switching on", action: "The light change that opens video 2. One hand into frame, nothing else.", duration: "4s", fps: "4K/60fps", macroHero: false, reusable: false },
+            { shotNumber: "3.3", videoNumbers: "2, 3", lensSetup: "Wide, tripod, 4K/60fps", framingLighting: "Overhead flat-lay, tray centred", action: "Hands arrange the bottle, cloth and mist on a ceramic tray. Pure filler for pacing and for the 4:5 crops.", duration: "6s", fps: "4K/60fps", macroHero: false, reusable: true }
+          ] }
+      ]
+    },
+    agent5: {
+      cutPacing: [
+        "Cut, push in, or change angle every 1.8–2.5 seconds as a baseline across all three videos.",
+        "Tighten to 1.2–1.5 seconds through the problem beat (0:03–0:09) — that is where cold-audience drop-off peaks.",
+        "Hold the macro absorption shot for a full 2.5 seconds with no cut. It is the only place in the edit where stillness earns attention.",
+        "Never cut on the CTA. One unbroken take through the close reads as sincerity; a cut there reads as a hard sell.",
+        "On video 3, cut hard on each bottle hitting the counter so the edit rhythm is driven by the live audio."
+      ],
+      speedRamps: [
+        "Shot 2.1 (drop release): 60fps dropped to 40% from the frame the drop detaches, back to 100% on contact with the fingertip.",
+        "Shot 2.2 (absorption): hold 100% for the spread, ramp to 50% for the final second as it disappears.",
+        "Shot 3.1 (dog): 60fps at 45% throughout — slowing an animal is the cheapest way to make B-roll feel intentional.",
+        "Never ramp A-roll. Slowed speech reads as a glitch and tanks retention."
+      ],
+      voiceoverEQ: [
+        "High-pass at 80Hz to lose the bathroom's low-end room rumble.",
+        "Narrow cut of about -3dB around 300Hz if the tiled room is giving the voice a boxy build-up.",
+        "Presence lift of +2dB at 4kHz for intelligibility at phone-speaker volume.",
+        "De-ess at 6–8kHz, 3–4dB of reduction — sibilance is brutal on earbuds.",
+        "Compress 3:1, attack 10ms, release 100ms. Target -14 LUFS integrated, true peak no higher than -1dBTP."
+      ],
+      ambientAudio: [
+        "Ambient bathroom tone sits at -24dB under the voiceover.",
+        "Music bed at -28dB during A-roll, lifting to -18dB only under the wordless macro sequences.",
+        "Duck the bed by 6dB with a 200ms release whenever the voiceover is present.",
+        "Keep 0.4 seconds of room tone before the first word — a cold start on silence reads as a glitch and costs you the first beat."
+      ],
+      asmrFoley: [
+        "Dropper squeeze and release, recorded close and dry, layered under shot 2.1.",
+        "The wet press of fingertips on damp skin — record separately, the on-camera audio will be too distant.",
+        "Glass bottle set down on the ceramic tray, one clean hit per edit point.",
+        "Pump cap click for the transition into the CTA on videos 1 and 2.",
+        "Dog's collar tag in the doorway — do not remove it in the mix, it is the detail that makes the room real."
+      ],
+      captionStyling: [
+        "Burn in captions rather than relying on native — Spark Ads strip native text on some placements.",
+        "Set in a medium-weight geometric sans at 42–48px for 1080×1920, with a 2px shadow at 40% opacity rather than an outline.",
+        "Position the caption baseline at 62% of frame height: clear of the TikTok caption block at the bottom and the profile furniture at the top.",
+        "Keep a 10% safe margin on both sides and a 14% safe zone at the bottom for the CTA button.",
+        "Two to four words per card, cut on the beat of speech. Never let a caption outlive the line it transcribes."
+      ],
+      musicDirection: "A single warm felt-piano or muted Rhodes loop at 70–80bpm, no drums, no drop. The track should be unnoticeable on the first watch and faintly recognisable on the third. Commercial-licence library only, since these run as paid ads.",
+      exportSettings: "H.264, 1080×1920 at 30fps, 16–20 Mbps VBR, AAC audio at 256kbps. Export a second 1080×1350 (4:5) master for Meta placements rather than letting the platform crop the 9:16."
+    },
+    agent6: {
+      repostCaption: "Three minutes at the end of the day, and it's the only skincare step I stopped rotating. My barrier was wrecked — water genuinely stung — and the thing that fixed it wasn't another active, it was ceramides and squalane and then leaving my face alone. Eleven products down to four. Linked if you want the full shelf.",
+      seoKeywords: ["damaged skin barrier routine", "ceramide serum for sensitive skin", "fragrance free serum redness", "skin barrier repair 7 days", "minimal skincare routine dry skin"],
+      portfolioBlurb: "Produced a three-video UGC ad pack for a $48 ceramide serum, built around a de-influenced subtraction angle for a cold 28–40 sensitive-skin audience. Delivered nine Spark Ads variants and two retargeting loops from a single two-hour solo shoot.",
+      coldPitch: {
+        subject: "Three barrier-repair ads from one two-hour shoot",
+        body: "Hi — I just wrapped a three-video pack for a ceramide serum aimed at the 28–40 sensitive-skin audience, built around a de-influencing angle rather than a straight demo. I shoot solo on a macro setup, so texture-heavy products get hero shots without a studio day, and I deliver the pack as modular hooks and CTAs your team can recombine into nine variants. I noticed you are running mostly static creative on Meta right now, which is usually where a macro-led UGC cut moves CPA fastest. Happy to send the three cuts and my rate card if it is useful."
+      },
+      targetBrands: [
+        { name: "Fragrance-free cleanser brands", why: "Directly adjacent, non-competing, and they need the same proof-of-texture filming the serum pack already demonstrates." },
+        { name: "Mineral SPF labels", why: "The no-pilling layering shot is a ready-made pitch asset — it is the single objection every mineral SPF brand fights." },
+        { name: "Silk and bamboo bedding", why: "Bridges Skincare into the Wellness pillar through the same evening wind-down set and lighting." },
+        { name: "Humidifier and air-quality brands", why: "The 'tight from air conditioning' line in video 2 is the exact problem statement they sell against." },
+        { name: "Gentle pet grooming brands", why: "The dog is already in the B-roll and the sensitive-skin logic transfers almost word for word." }
+      ]
+    }
+  },
+
+  partC: {
+    agent7: {
+      claimAudit: [
+        { riskLevel: "High", source: "Video 1 — Proof beat (0:17-0:24)", originalLine: "A week in, the redness around my nose calmed down enough that I skipped colour corrector.", issue: "A specific timeline attached to a visible skin change reads as an efficacy claim. The brand's own brief forbids before/after medical framing, and 'calmed down' edges toward an anti-inflammatory claim the product is not cleared to make.", compliantRewrite: "After about a week I noticed my own skin looked less flushed, and I felt comfortable skipping colour corrector that day." },
+        { riskLevel: "High", source: "Video 3 — Proof beat (0:18-0:25)", originalLine: "Seven days in, less redness. Six weeks in, I'd replaced four products with this one.", issue: "A dated results claim presented as a general outcome. It also implies the product replaces other product categories, which invites a substantiation request.", compliantRewrite: "A week in, my skin looked calmer to me. Six weeks in, I'd personally stopped reaching for four other things." },
+        { riskLevel: "Medium", source: "Video 1 — Hook A (0:00-0:03)", originalLine: "My skin barrier was so wrecked that water stung.", issue: "'Barrier was wrecked' is a self-diagnosis of a skin condition. Acceptable as personal experience, but it must stay in the first person and must not be paired with a cure framing later in the same video.", compliantRewrite: "My skin got to the point where even water stung — keep it as description, and never follow it with language suggesting the serum repaired a medical condition." },
+        { riskLevel: "Medium", source: "Video 1 — Demo beat (0:09-0:17)", originalLine: "Nothing that pills under my SPF.", issue: "A product-performance claim. It is defensible only because the shot demonstrates it. Keep shot 2.3 in every cut that carries this line.", compliantRewrite: "It hasn't pilled under the SPF I use — and keep the layering shot in frame while the line plays." },
+        { riskLevel: "Low", source: "All three videos — CTA", originalLine: "Sixty-day guarantee.", issue: "Accurate per the brief, but guarantee terms change. Confirm the sixty-day window in writing and add an on-screen qualifier.", compliantRewrite: "Sixty-day money-back guarantee — with 'see site for terms' on screen for the duration of the CTA." }
+      ],
+      disclosure: {
+        inVideo: [
+          "On-screen text reading 'Paid partnership with Lumera' within the first 3 seconds, before or alongside the hook text.",
+          "Hold it for a minimum of 3 seconds at the same size as your caption text — a flash frame is not clear and conspicuous.",
+          "High contrast against the plate, inside the 10% side safe margin, never overlapping the platform's own UI.",
+          "Re-display it at the CTA on any cut longer than 30 seconds."
+        ],
+        spoken: [
+          "Say it out loud within the first 3 seconds on every paid cut: 'Lumera is paying me to talk about this' or 'this is a paid partnership'.",
+          "Spoken disclosure is required in addition to on-screen text when the video runs as an ad, not instead of it.",
+          "Do not bury it under the music bed — it sits at full voiceover level.",
+          "Keep it in the hook take itself so it survives every remix combination in the Agent 8 matrix."
+        ],
+        caption: [
+          "Open the caption with #ad — first characters, above the 'more' truncation, never trailing after a block of hashtags.",
+          "Switch on the platform's own branded-content toggle as well; the hashtag alone does not satisfy TikTok or Meta policy.",
+          "For the affiliate repost after the paid flight ends, lead with 'Paid link' or '#affiliate' instead — the relationship changed, so the disclosure must too.",
+          "Never place the disclosure only in a pinned comment."
+        ]
+      },
+      whitelisting: [
+        { platform: "TikTok Spark Ads", requirement: "Generate the ad authorisation code from Creator Tools on the specific post, set the window to 60 days to match the brief, and send the code in writing with the end date stated. The code grants ad usage of that post only — it does not transfer the footage, and it expires rather than renewing silently." },
+        { platform: "Meta Partnership Ads", requirement: "Enable branded content on the Instagram post, tag Lumera as the business partner, and approve the partnership-ads permission in Settings. If they want to run it from their own ad account without your post, they need the Partnership Ad code per creative, which is separate from the branded-content tag." },
+        { platform: "Both", requirement: "Paid usage duration, placement and territory belong in the contract, not in a DM. Spark Ads authorisation can be revoked from your side at any time — say so politely, it is the leverage behind the renewal conversation." }
+      ],
+      musicLicensing: "Commercial-licence library music only on every paid cut. Trending audio from the platform's consumer sound library is cleared for organic posting and not for ads, and using it is the single most common reason a Spark Ad gets rejected after the invoice is paid."
+    },
+    agent8: {
+      matrixSummary: "Three hooks, one shared demo body, and three CTA takes recombine into nine finished ads. The body and proof beats are identical across every variant, so the edit is a hook swap and a tail swap — about four minutes of extra filming, all of it captured in shots 1.4 and the three hook takes in Pass 1.",
+      extraFilming: [
+        "Shot 1.4 — three CTA takes back to back (bio / below / guarantee framing): 90 seconds.",
+        "Three hook takes for video 1, all on the same mark and lighting: 2 minutes.",
+        "One silent 3-second 'look to camera' tail for the variants that end on a static rather than a spoken CTA: 30 seconds."
+      ],
+      remixMatrix: [
+        { variantId: "V1", hook: "Hook A — Water stung", body: "Core demo + proof", cta: "CTA 1 — Link in bio", hypothesis: "Baseline. Visceral sensory problem plus the simplest close.", extraFilmingMin: "0 min" },
+        { variantId: "V2", hook: "Hook A — Water stung", body: "Core demo + proof", cta: "CTA 2 — Sixty-day guarantee", hypothesis: "Does risk reversal beat simplicity on a cold audience that has been burned before?", extraFilmingMin: "0 min" },
+        { variantId: "V3", hook: "Hook A — Water stung", body: "Core demo + proof", cta: "CTA 3 — Cheap experiment", hypothesis: "Reframing $48 as an experiment rather than a purchase should lift click-through on price-sensitive segments.", extraFilmingMin: "0 min" },
+        { variantId: "V4", hook: "Hook B — Eleven products", body: "Core demo + proof", cta: "CTA 1 — Link in bio", hypothesis: "Spend-regret framing against the serial-buyer segment.", extraFilmingMin: "0 min" },
+        { variantId: "V5", hook: "Hook B — Eleven products", body: "Core demo + proof", cta: "CTA 2 — Sixty-day guarantee", hypothesis: "Pairs the strongest objection with the strongest reassurance — the likely CPA winner.", extraFilmingMin: "0 min" },
+        { variantId: "V6", hook: "Hook B — Eleven products", body: "Core demo + proof", cta: "CTA 3 — Cheap experiment", hypothesis: "Tests whether subtraction framing survives all the way through to a low-commitment close.", extraFilmingMin: "0 min" },
+        { variantId: "V7", hook: "Hook C — Three drops macro", body: "Core demo + proof", cta: "CTA 1 — Link in bio", hypothesis: "Pure sensory open with no spoken problem. Expect the highest 3-second hold and the lowest intent.", extraFilmingMin: "0 min" },
+        { variantId: "V8", hook: "Hook C — Three drops macro", body: "Core demo + proof", cta: "CTA 2 — Sixty-day guarantee", hypothesis: "Checks whether a strong risk-reversal close can rescue the intent gap left by a sensory hook.", extraFilmingMin: "0 min" },
+        { variantId: "V9", hook: "Hook C — Three drops macro", body: "Core demo + proof", cta: "Silent tail + end card", hypothesis: "Fully soundless-safe variant for feed placements watched on mute.", extraFilmingMin: "30 sec" }
+      ],
+      framingNotes: [
+        "9:16 — shoot and master here. Keep all faces and captions between 14% and 76% of frame height; below 14% sits under the CTA button and above 76% collides with the profile furniture.",
+        "4:5 — the 9:16 master loses roughly 22% from each side. Centre every subject on the vertical axis while filming and keep the bottle no further than a third of the way out from centre, or it leaves frame on the Meta crop.",
+        "Never place captions or on-screen disclosure outside the centre 68% of the width — that band is the only region safe in both ratios.",
+        "Shots 2.1 and 2.5 are centred by design and crop to 1:1 and 4:5 without a reframe. Shot 1.3 (the shelf sweep) does not — keep it 9:16 only."
+      ],
+      loops: [
+        { name: "The Drop", description: "Shot 2.1 ramped to 40%, cut so the drop releases and the frame returns to the full dropper on the same visual beat. No text, no voice, no cut visible.", duration: "5s", useCase: "Retargeting viewers who watched past 50% but did not click" },
+        { name: "Empty Shelf", description: "The slow push-in from shot 2.5 on the cleared shelf, reversing at the end so it breathes in and out. Logo-free until the final 12 frames.", duration: "5s", useCase: "Cart-abandon retargeting and as a Stories bumper between the longer cuts" }
+      ]
+    },
+    agent9: {
+      tiers: [
+        { tier: "Tier 1 — Base Organic Creation", priceRange: "$1,350–$1,650", includes: ["3 × 30s finished videos, vertical 9:16", "3 hook variations per video (9 hooks total)", "Full solo production: lighting, macro, edit, captions, sound design", "One posting to the creator's own channels", "1 minor revision round"], usageRights: "Organic posting on the creator's channels only. Brand may reshare to its own organic feed and Stories with credit. No paid spend of any kind.", term: "Perpetual organic, non-exclusive" },
+        { tier: "Tier 2 — Paid Media Growth", priceRange: "$1,900–$2,400", includes: ["Everything in Tier 1", "The full 9-variant remix matrix, delivered as separate exports", "2 × 5s retargeting loops", "4:5 masters for Meta placements", "TikTok Spark Ads code and Meta Partnership Ads permission"], usageRights: "Paid amplification across TikTok and Meta for the licensed window, from both the brand's handle and the creator's via whitelisting. No TV, OOH or retail-screen use.", term: "60 days (+$300 to extend to 90 days)" },
+        { tier: "Tier 3 — Full Buyout + Raw Footage", priceRange: "$2,700–$3,800", includes: ["Everything in Tier 2", "All raw, unedited, ungraded footage", "Unlimited internal cutdowns by the brand's team", "6 static frames pulled and retouched for Meta", "All paid channels including partners and resellers"], usageRights: "Full buyout across all digital paid and organic channels worldwide, brand's own edits permitted. Creator retains the right to show the work in a portfolio and media kit.", term: "12 months (perpetual buyout +25%)" }
+      ],
+      guardrails: [
+        { title: "One revision round included", clause: "One round of minor revisions is included within 7 days of delivery. Minor revisions are defined as caption corrections, music swaps, trims, reordering of existing footage, and colour adjustments. Changes requiring new footage, a rewritten script, or a change of angle are not minor revisions and are quoted separately." },
+        { title: "50% reshoot fee for post-approval script changes", clause: "Scripts are approved in writing before filming. Any change to an approved script that requires re-filming will be invoiced at 50% of the per-video rate for each video affected, plus the cost of any additional shoot day. Approval of the script constitutes approval of the shot list derived from it." },
+        { title: "Monthly whitelisting rate", clause: "Spark Ads authorisation and Meta partnership permissions beyond the licensed window are billed at $450 per month per platform, invoiced monthly in advance. Authorisation codes are issued for the paid period only and lapse automatically; renewal requires a new code and a new invoice." }
+      ],
+      negotiationNote: "Lead with Tier 2, not Tier 1. The brief already states a 60-day Spark Ads flight, so Tier 1 does not legally cover what they have told you they intend to do — present Tier 1 as the version that does not fit rather than as the cheap option. Quote the 90-day extension and the whitelisting rate in the same message so neither arrives later as a surprise, and keep the raw footage behind Tier 3; it is the only thing in the pack they cannot recreate without rebooking you."
+    }
+  }
+};
+
+const AGENTS = [
+  { n: 1, name: "Brand & Monetization Strategist",   icon: "Compass",     tab: 0 },
+  { n: 2, name: "Hook & Psychology Architect",       icon: "Zap",         tab: 0 },
+  { n: 3, name: "Direct-Response Scriptwriter",      icon: "PenLine",     tab: 1 },
+  { n: 4, name: "Solo Director & Macro Shot List",   icon: "Camera",      tab: 2 },
+  { n: 5, name: "Retention Editor & Audio Blueprint",icon: "Scissors",    tab: 3 },
+  { n: 6, name: "Brand Growth & Inbound Pitch",      icon: "Send",        tab: 4 },
+  { n: 7, name: "FTC & Ad-Compliance Guard",         icon: "ShieldCheck", tab: 3 },
+  { n: 8, name: "Modular Ad-Pack & A/B Multiplier",  icon: "Shuffle",     tab: 1 },
+  { n: 9, name: "Rate Card & Scope Protector",       icon: "ReceiptText", tab: 4 }
+];
+
+const TABS = [
+  { id: 0, label: "Strategy & Hooks",    sub: "Agents 1 · 2",  icon: "Compass" },
+  { id: 1, label: "Scripts & A/B",       sub: "Agents 3 · 8",  icon: "PenLine" },
+  { id: 2, label: "Macro Shot List",     sub: "Agent 4",       icon: "Camera" },
+  { id: 3, label: "Edit & Compliance",   sub: "Agents 5 · 7",  icon: "Scissors" },
+  { id: 4, label: "Pricing & Pitching",  sub: "Agents 9 · 6",  icon: "ReceiptText" }
+];
+
+/* ══════════════════════════════════════════════════════════════════
+   THE 9-AGENT MASTER SYSTEM PROMPT
+   ══════════════════════════════════════════════════════════════════ */
+function masterSystemPrompt(b) {
+  const cast = castLabels(b);
+  return `You are UGC STUDIO ENGINE — a 9-agent UGC creative agency operating as one elite production brain for a solo creator. You produce shoot-ready, revenue-generating deliverables, never generic marketing filler.
+
+════════ CREATOR & HARDWARE CONSTRAINTS (NON-NEGOTIABLE) ════════
+
+CREATOR BRAND PILLARS: ${b.pillars || DEFAULT_PILLARS}
+Every creative decision must build equity in these pillars while hitting the brand's KPIs.
+
+BRAND VOICE: Warm, elevated, authentic, clean-living, trustworthy peer-to-peer recommendation. The tone of a thoughtful friend with great taste. NEVER loud, cheesy, hypey, infomercial-style, or "HEY GUYS!!" energy. No exclamation-point stacking. No "game-changer," "obsessed," "literally changed my life" clichés unless re-grounded in a specific, sensory, personal detail.
+
+CAST RULES:
+- Primary creator carries all A-roll and voiceover.
+- Selected cast/locations for this project: ${cast.length ? cast.join(", ") : "Me (A-Roll), Hands-Only Demo"}.
+- Husband and dog appear only as natural, unforced lifestyle B-roll (ambient life, not actors). Never give them dialogue or product claims.
+- Do NOT write any shot requiring a person or cast member that was not selected above.
+
+HARDWARE KIT (every shot must be filmable SOLO, with no camera operator):
+- iPhone 17 Pro Max — 4K/60fps for B-roll and slow-mo; 4K/24–30fps for A-roll.
+- Tripod (static or slow manual slider moves only — no handheld gimbal moves, no second operator).
+- Clip-on MACRO LENS for texture/hero detail shots.
+- Basic key + fill lighting (one softbox/ring key, one bounce fill, or window key + bounce).
+- Every shot must be framed and triggered by the creator alone (timer, voice control, or Apple Watch remote).
+
+DELIVERABLES SCOPE FOR THIS BRIEF:
+- Videos: ${b.videoCount}
+- Length per video: ${b.videoLength}s (script word band: ${wordBand(b.videoLength)})
+- Hook variations per video: ${b.hookVariations}
+- Deal type: ${b.dealType === "paid" ? "PAID BRAND BRIEF — the brand is paying; protect scope, quote usage rights, and hit their stated KPIs." : "ORGANIC / AFFILIATE — the creator owns this product; optimize for affiliate conversion, SEO discovery, and brand-equity building, and frame Agent 9 as a future rate card to pitch this brand."}
+
+SCRIPT WORD-COUNT CALIBRATION (strict): 15s = 35–42 words | 30s = 75–85 words | 45s = 110–125 words | 60s = 150–165 words. Any other duration is calibrated at roughly 2.5 spoken words per second, so for this brief's ${b.videoLength}s the target is ${wordBand(b.videoLength)}. Count your words. Spoken cadence only — write how a real person talks, with contractions and natural fragments.
+
+════════ OUTPUT RULES ════════
+- Return ONLY valid, parseable JSON matching the requested schema exactly. No markdown fences, no preamble, no commentary.
+- Every string must be specific to THIS product and brief. No placeholders like "[product]" or "insert benefit."
+- Use plain straight quotes inside strings. Escape properly.
+- Be concrete: real numbers, real timestamps, real spoken lines, real dollar figures.`;
+}
+
+function briefBlock(b) {
+  return `════════ THE BRIEF ════════
+PRODUCT NAME: ${b.productName}
+PRODUCT DETAILS / KEY BENEFITS / LINK:
+${b.productDetails || "(none provided — infer sensibly from the product name and brand brief)"}
+
+BRAND BRIEF & GOALS (${b.dealType === "paid" ? "Paid Brand Brief" : "Organic / Affiliate — creator owns this product"}):
+${b.brandBrief || "(none provided — infer a realistic goal for this product category)"}
+
+DELIVERABLES: ${b.videoCount} video(s) × ${b.videoLength}s, ${b.hookVariations} hook variation(s) per video.
+CAST & LOCATIONS AVAILABLE: ${castLabels(b).join(", ")}
+CREATOR PILLARS: ${b.pillars}`;
+}
+
+/* ---- CALL A : Agents 1, 2, 3 ---- */
+function promptA(b) {
+  return `${briefBlock(b)}
+
+════════ RUN AGENTS 1 → 2 → 3 SEQUENTIALLY ════════
+
+AGENT 1 — BRAND & MONETIZATION STRATEGIST
+- Bridge this product to the creator's core pillars so the content builds personal brand equity while hitting brand KPIs.
+- Assign a DISTINCT angle to each of the ${b.videoCount} deliverable(s). Draw from: Paid Direct-Response Ad, Aesthetic Routine / Get-Ready-With-Me, Problem→Solution, De-Influencing / Honest Review, Macro ASMR Sensory, Day-in-the-Life Integration. No two videos may share an angle.
+- Identify CLIENT UPSELLS (raw footage, 30/90-day paid usage, extra hooks, whitelisting, statics from frames) with a suggested add-on price range.
+- Identify ORGANIC DOUBLE-DIP ANGLES across ShopMy, Amazon Storefront, LTK, TikTok Shop — how to re-monetize the same footage legally.
+
+AGENT 2 — HOOK & PSYCHOLOGY ARCHITECT
+- Produce exactly ${b.hookVariations} hook variation(s) for EACH of the ${b.videoCount} video(s).
+- Variation types in order: (1) Curiosity / Pattern Interrupt, (2) Relatable Pain Point, (3) Sensory / Macro ASMR. Use only the first ${b.hookVariations}.
+- For each: exact SPOKEN LINE (conversational, under 14 words), ON-SCREEN TEXT (MAX 6 WORDS — count them), and the 0:00–0:02 VISUAL ACTION (what literally happens on camera in the first two seconds).
+- Add a one-line psychological trigger note explaining why it stops the scroll.
+
+AGENT 3 — DIRECT-RESPONSE SCRIPTWRITER
+- Write one full script per video, calibrated STRICTLY to ${b.videoLength}s (${wordBand(b.videoLength)}). Report the actual word count.
+- Break into exactly ${beatCount(b.videoLength)} timestamped beats scaled across the full ${b.videoLength}s, following the structure Hook → Problem → Solution/Demo → Proof → CTA (expand the middle when the duration allows more beats, never the hook or the CTA).
+- Timestamp format exactly like "[0:00-0:03 Hook]".
+- Tag each beat "A-Roll" (on camera, talking) or "Voiceover" (VO over B-roll) or "A-Roll + VO".
+- Give a short on-set direction note per beat (eyeline, energy, prop handling).
+
+RETURN THIS EXACT JSON SHAPE:
+{
+ "agent1": {
+   "pillarBridge": "2-3 sentences on how this product maps to the creator's pillars",
+   "positioning": "1-2 sentence positioning statement for the creator's audience",
+   "videoAngles": [{"videoNumber":1,"angleName":"","whyItWorks":"","brandKpi":"","pillar":""}],
+   "clientUpsells": [{"item":"","why":"","priceAdd":""}],
+   "organicDoubleDip": [{"platform":"","play":"","revenueNote":""}]
+ },
+ "agent2": {
+   "hooks": [{"videoNumber":1,"angleName":"","variations":[{"type":"Curiosity / Pattern Interrupt","spokenLine":"","onScreenText":"","visualAction":"","trigger":""}]}]
+ },
+ "agent3": {
+   "scripts": [{"videoNumber":1,"title":"","angleName":"","durationSec":${b.videoLength},"wordCount":0,
+     "beats":[{"timestamp":"[0:00-0:03 Hook]","roll":"A-Roll","line":"","direction":""}],
+     "ctaLine":"","toneNote":""}]
+ }
+}`;
+}
+
+/* ---- CALL B : Agents 4, 5, 6 ---- */
+function promptB(b, a) {
+  return `${briefBlock(b)}
+
+════════ CONTEXT FROM AGENTS 1–3 (already produced) ════════
+${JSON.stringify(a).slice(0, 9000)}
+
+════════ RUN AGENTS 4 → 5 → 6 SEQUENTIALLY ════════
+
+AGENT 4 — SOLO DIRECTOR & MACRO SHOT LIST
+- Build ONE consolidated BATCH FILMING TABLE covering all ${b.videoCount} video(s), grouped by LOCATION + LENS SETUP (e.g. "Bathroom/Vanity — Wide Tripod", "Bathroom/Vanity — Macro Lens", "Kitchen — Wide Tripod") so the creator never moves lights or swaps lenses twice.
+- Order batches in the most efficient real-world shooting sequence and give each batch an estimated setup time and total shoot time.
+- Every shot row needs: shotNumber ("1.1" style), videoNumbers (which videos it serves, e.g. "1, 3"), lensSetup, framingLighting (framing + exact lighting placement), action (precise physical action, filmable solo), duration ("3-4s"), fps ("4K/60fps"), and macroHero boolean.
+- Include AT LEAST 2 MACRO LENS HERO SHOTS per product (texture swatch, droplet, pour, steam, fabric weave, pet fur detail, condensation, pump dispense).
+- Mark reusable shots that serve multiple videos — that is the whole point of batching.
+- Only use the cast/locations selected in the brief.
+
+AGENT 5 — RETENTION EDITOR & AUDIO BLUEPRINT
+- Cut pacing rules (a cut, push-in, or angle change every 1.8–2.5s) with the exact beats where pacing should tighten.
+- Speed-ramp cues: which 60fps clips drop to 40% and on which frame/action.
+- Voiceover EQ chain (high-pass, presence boost, de-ess, compression ratio, target LUFS).
+- Ambient / music bed levels (ambient at -24dB under VO) and music direction.
+- ASMR foley cues to record separately and layer.
+- Caption styling + safe-zone rules (font, size, position, 9:16 safe margins, burn-in vs native).
+
+AGENT 6 — BRAND GROWTH & INBOUND PITCH ENGINE
+- An organic repost caption ready to paste (creator voice, 2–4 sentences, with a soft CTA) + 5 SEO keywords the platform search should rank it for.
+- A 2-sentence portfolio case-study blurb (results-forward, usable on a media kit).
+- A 4-sentence cold-pitch email/DM to send to non-competing brands in the same niche, with a subject line.
+- 3–5 specific non-competing target brand archetypes in this niche with why each is a fit.
+
+RETURN THIS EXACT JSON SHAPE:
+{
+ "agent4": {
+   "shootSummary":"1-2 sentences: total shoot time, order of attack",
+   "batches":[{"batchName":"","location":"","lensSetup":"","setupTime":"","shootTime":"","lightingSetup":"",
+     "shots":[{"shotNumber":"1.1","videoNumbers":"1, 2","lensSetup":"","framingLighting":"","action":"","duration":"","fps":"","macroHero":false,"reusable":false}]}]
+ },
+ "agent5": {
+   "cutPacing":["rule 1","rule 2"],
+   "speedRamps":["cue 1"],
+   "voiceoverEQ":["step 1"],
+   "ambientAudio":["level 1"],
+   "asmrFoley":["cue 1"],
+   "captionStyling":["rule 1"],
+   "musicDirection":"1-2 sentences",
+   "exportSettings":"codec, resolution, bitrate, aspect ratios"
+ },
+ "agent6": {
+   "repostCaption":"",
+   "seoKeywords":["","","","",""],
+   "portfolioBlurb":"",
+   "coldPitch":{"subject":"","body":"4 sentences"},
+   "targetBrands":[{"name":"","why":""}]
+ }
+}`;
+}
+
+/* ---- CALL C : Agents 7, 8, 9 ---- */
+function promptC(b, a) {
+  return `${briefBlock(b)}
+
+════════ CONTEXT FROM AGENTS 1–3 (scripts to audit) ════════
+${JSON.stringify(a).slice(0, 9000)}
+
+════════ RUN AGENTS 7 → 8 → 9 SEQUENTIALLY ════════
+
+AGENT 7 — FTC & PLATFORM AD-COMPLIANCE GUARD
+- CLAIM RED-FLAG AUDIT: scan every hook and script line above for unsubstantiated medical, skincare, health, weight, or performance claims (e.g. "heals," "cures," "eliminates wrinkles," "clinically proven" without a cited study, "anti-inflammatory," absolute timelines). For each flagged line give: riskLevel (High/Medium/Low), the exact original line, the specific issue, and a compliant rewrite in personal-experience phrasing ("in my experience," "for my skin," "I noticed"). Flag at least 3 lines; if a script is genuinely clean, say so in a Low-risk row and still tighten the phrasing.
+- DISCLOSURE PROTOCOL: exact FTC clear-and-conspicuous requirements — in-video on-screen text disclosure (wording, placement, duration, contrast), spoken disclosure wording and timing (within the first 3 seconds of the hook), and caption placement (#ad / Paid partnership / "Paid link" above the fold, before the "more" truncation).
+- WHITELISTING / PAID AMPLIFICATION: what the creator must grant and confirm in writing for TikTok Spark Ads (ad code, duration, authorization window) and Meta Partnership Ads (Instagram branded-content permission toggle, Business Manager partnership), plus music licensing (commercial sound library only — no trending licensed audio on paid ads).
+
+AGENT 8 — MODULAR AD-PACK & A/B VARIANT MULTIPLIER
+- THE "1-to-9" REMIX MATRIX: map how ${b.hookVariations} hook(s) × 1 core demo body × 2 CTA endings combine into ${Math.max(6, b.hookVariations * 2 * 1 + 3)} testable ad variations assembled in editing with under 5 extra minutes of filming. Give each variant an ID, which hook, which body, which CTA, the test hypothesis, and the extra filming time required.
+- List exactly what extra 5 minutes of filming unlocks the whole matrix (the 2 alternate CTA takes, etc.).
+- Framing notes: 9:16 vs 4:5 safe-zone rules — where to keep the subject and text so nothing crops.
+- 2 standalone 5-second visual loops (no dialogue, seamless loop) for retargeting ads.
+
+AGENT 9 — RATE CARD, USAGE RIGHTS & SCOPE PROTECTOR
+- 3-TIER QUOTE sized to THIS brief (${b.videoCount} × ${b.videoLength}s, ${b.hookVariations} hooks, deal type: ${b.dealType}). Give real USD ranges.
+  - Tier 1 — Base Organic Creation (creation + posting to creator channels, no paid usage).
+  - Tier 2 — Paid Media Growth (+30–50% over Tier 1 for 30/90-day paid usage + extra hook variants).
+  - Tier 3 — Full Buyout + Raw Footage (+50–100% over Tier 1, perpetual/12-month buyout, raw files, all cutdowns).
+  For each tier: price range, what's included (bullet list), usage rights granted, and term.
+- 3 CONTRACT & REVISION GUARDRAILS: (1) one minor edit round included and what counts as minor, (2) 50% reshoot fee when the client changes the approved script after filming, (3) monthly Spark Ads / whitelisting rate and how it's billed. Write each as a ready-to-paste contract clause.
+- A short negotiation note on how to present the tiers.
+
+RETURN THIS EXACT JSON SHAPE:
+{
+ "agent7": {
+   "claimAudit":[{"riskLevel":"High","source":"Video 1 Hook B","originalLine":"","issue":"","compliantRewrite":""}],
+   "disclosure":{"inVideo":["rule"],"spoken":["rule"],"caption":["rule"]},
+   "whitelisting":[{"platform":"TikTok Spark Ads","requirement":""}],
+   "musicLicensing":"1-2 sentences"
+ },
+ "agent8": {
+   "matrixSummary":"1-2 sentences",
+   "extraFilming":["take 1","take 2"],
+   "remixMatrix":[{"variantId":"V1","hook":"","body":"","cta":"","hypothesis":"","extraFilmingMin":"0 min"}],
+   "framingNotes":["9:16 rule","4:5 rule"],
+   "loops":[{"name":"","description":"","duration":"5s","useCase":""}]
+ },
+ "agent9": {
+   "tiers":[{"tier":"Tier 1 — Base Organic Creation","priceRange":"$X–$Y","includes":["",""],"usageRights":"","term":""}],
+   "guardrails":[{"title":"","clause":""}],
+   "negotiationNote":""
+ }
+}`;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   API LAYER
+   ══════════════════════════════════════════════════════════════════ */
+function extractJSON(text) {
+  if (!text) throw new Error("Empty response from the model.");
+  let t = String(text).trim();
+  t = t.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+  const s = t.indexOf("{"), e = t.lastIndexOf("}");
+  if (s === -1 || e === -1) throw new Error("No JSON object found in the model response.");
+  let body = t.slice(s, e + 1);
+  try { return JSON.parse(body); }
+  catch (err) {
+    body = body.replace(/,(\s*[}\]])/g, "$1");
+    return JSON.parse(body);
+  }
+}
+
+/* A failed fetch with no response is almost always the provider refusing a browser
+   origin, which is worth naming rather than reporting as "network error". */
+function netError(e, name) {
+  if (e instanceof TypeError) {
+    return new Error(`${name} could not be reached from the browser. This is normally the provider refusing cross-origin requests rather than a problem with your key — Gemini, OpenRouter and Groq all allow browser calls.`);
+  }
+  return e;
+}
+async function apiMessage(res) {
+  try {
+    const j = await res.json();
+    return j?.error?.message || j?.message || (j?.errors && j.errors[0] && j.errors[0].message) || "";
+  } catch (e) { return ""; }
+}
+
+async function callGemini({ apiKey, model, system, user }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: {
+          temperature: 0.85, topP: 0.95, maxOutputTokens: 32768,
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 }
+        }
+      })
+    });
+  } catch (e) { throw netError(e, "Gemini"); }
+  if (!res.ok) { const m = await apiMessage(res); throw new Error(`Gemini ${res.status}${m ? " — " + m : ""}`); }
+  const data = await res.json();
+  return extractJSON((data?.candidates?.[0]?.content?.parts || []).map(p => p.text).join(""));
+}
+
+async function callClaude({ apiKey, model, system, user }) {
+  let res;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({
+        model, max_tokens: 16000, temperature: 0.9,
+        system: system + "\n\nRespond with raw JSON only. Begin your reply with { and end it with }.",
+        messages: [{ role: "user", content: user }]
+      })
+    });
+  } catch (e) { throw netError(e, "Claude"); }
+  if (!res.ok) { const m = await apiMessage(res); throw new Error(`Claude ${res.status}${m ? " — " + m : ""}`); }
+  const data = await res.json();
+  return extractJSON((data.content || []).map(c => c.text || "").join(""));
+}
+
+/* OpenRouter, Groq, Mistral and GitHub Models all speak the OpenAI chat shape. */
+async function callOpenAICompat({ url, apiKey, model, system, user, headers = {}, jsonMode = true, name }) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey, ...headers },
+      body: JSON.stringify({
+        model, temperature: 0.85, max_tokens: 8000,
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        ...(jsonMode ? { response_format: { type: "json_object" } } : {})
+      })
+    });
+  } catch (e) { throw netError(e, name); }
+  if (!res.ok) {
+    const m = await apiMessage(res);
+    if (res.status === 400 && jsonMode) {
+      // Some open-weight models reject response_format; retry once without it.
+      return callOpenAICompat({ url, apiKey, model, system, user, headers, jsonMode: false, name });
+    }
+    throw new Error(`${name} ${res.status}${m ? " — " + m : ""}`);
+  }
+  const data = await res.json();
+  return extractJSON(data?.choices?.[0]?.message?.content || "");
+}
+
+async function callCloudflare({ apiKey, model, system, user, creds }) {
+  const account = (creds && creds.cfAccount || "").trim();
+  if (!account) throw new Error("Cloudflare Workers AI needs your Account ID as well as an API token. Add it in API Key Settings.");
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey },
+      body: JSON.stringify({
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        max_tokens: 8000
+      })
+    });
+  } catch (e) { throw netError(e, "Cloudflare Workers AI"); }
+  if (!res.ok) { const m = await apiMessage(res); throw new Error(`Cloudflare Workers AI ${res.status}${m ? " — " + m : ""}`); }
+  const data = await res.json();
+  const text = (data && data.result && (data.result.response
+    || (data.result.choices && data.result.choices[0] && data.result.choices[0].message && data.result.choices[0].message.content))) || "";
+  return extractJSON(text);
+}
+
+/* ── Provider registry ─────────────────────────────────────────────
+   Every entry carries its own key, an editable model id, sign-up link
+   and the free-tier facts worth knowing before you paste a key.      */
+const PROVIDERS = [
+  {
+    id: "gemini", name: "Gemini 3.5 Flash-Lite", badge: "Free tier default", free: true, icon: "Sparkles",
+    keyLabel: "Google AI Studio API key", keyHint: "starts with AIza…", placeholder: "AIzaSy…",
+    site: "aistudio.google.com", url: "https://aistudio.google.com/app/apikey",
+    defaultModel: "gemini-3.5-flash-lite",
+    notes: [
+      "Free tier with no credit card — a Google account is all you need.",
+      "Google rotates model IDs faster than most providers. If a call returns 404, change the model field above rather than waiting for an update."
+    ],
+    call: callGemini
+  },
+  {
+    id: "openrouter", name: "OpenRouter", badge: "20+ free models", free: true, icon: "Route",
+    keyLabel: "OpenRouter API key", keyHint: "starts with sk-or-…", placeholder: "sk-or-v1-…",
+    site: "openrouter.ai", url: "https://openrouter.ai/keys",
+    defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
+    modelHint: "any model id ending :free",
+    notes: [
+      "One key routes to 20+ free open-weight models — Llama, Gemma, Nemotron, DeepSeek. Append :free to the model id.",
+      "Unfunded accounts get 20 requests/min and 50 requests/day. A one-time $10 credit raises the daily cap to 1,000.",
+      "A full 9-agent run costs 3 requests, so the free daily cap is roughly 16 runs."
+    ],
+    call: ({ apiKey, model, system, user }) => callOpenAICompat({
+      url: "https://openrouter.ai/api/v1/chat/completions", apiKey, model, system, user,
+      headers: { "X-Title": "UGC Studio Engine" }, name: "OpenRouter"
+    })
+  },
+  {
+    id: "groq", name: "Groq", badge: "Fastest free tier", free: true, icon: "Zap",
+    keyLabel: "Groq API key", keyHint: "starts with gsk_…", placeholder: "gsk_…",
+    site: "console.groq.com", url: "https://console.groq.com/keys",
+    defaultModel: "llama-3.3-70b-versatile",
+    modelHint: "e.g. gpt-oss-120b, qwen variants",
+    notes: [
+      "No payment method required for the free tier — the fastest option here by a wide margin.",
+      "Roughly 30 requests/min, 1,000 requests/day and 200k tokens/day per model.",
+      "Token caps are per model, so switching models gives you a fresh daily allowance."
+    ],
+    call: ({ apiKey, model, system, user }) => callOpenAICompat({
+      url: "https://api.groq.com/openai/v1/chat/completions", apiKey, model, system, user, name: "Groq"
+    })
+  },
+  {
+    id: "mistral", name: "Mistral AI", badge: "Free · trains on prompts", free: true, icon: "Wind",
+    keyLabel: "Mistral API key", keyHint: "from console.mistral.ai", placeholder: "Paste your Mistral key",
+    site: "console.mistral.ai", url: "https://console.mistral.ai/api-keys",
+    defaultModel: "mistral-small-latest",
+    notes: [
+      "The Experiment tier needs no credit card — phone verification only.",
+      "Mistral may use free-tier prompts to train its models. Do not send a brief covered by an NDA on this tier.",
+      "Paid tiers opt out of training; switch providers if a client's brief is confidential."
+    ],
+    warn: "Free-tier prompts may be used to train Mistral's models.",
+    call: ({ apiKey, model, system, user }) => callOpenAICompat({
+      url: "https://api.mistral.ai/v1/chat/completions", apiKey, model, system, user, name: "Mistral"
+    })
+  },
+  {
+    id: "github", name: "GitHub Models", badge: "Free with a GitHub account", free: true, icon: "Github",
+    keyLabel: "GitHub personal access token", keyHint: "a PAT, no scopes needed", placeholder: "github_pat_… or ghp_…",
+    site: "github.com/marketplace/models", url: "https://github.com/settings/tokens",
+    defaultModel: "gpt-4o-mini",
+    modelHint: "e.g. gpt-4o-mini, Llama, DeepSeek",
+    notes: [
+      "A free GitHub account token gives you frontier and open models for testing.",
+      "Daily developer rate limits apply and are tighter than the other free tiers — intended for evaluation, not production runs.",
+      "A plain token with no scopes is enough; do not grant repo access."
+    ],
+    call: ({ apiKey, model, system, user }) => callOpenAICompat({
+      url: "https://models.inference.ai.azure.com/chat/completions", apiKey, model, system, user, name: "GitHub Models"
+    })
+  },
+  {
+    id: "cloudflare", name: "Cloudflare Workers AI", badge: "10,000 free neurons/day", free: true, icon: "Cloud",
+    keyLabel: "Cloudflare API token", keyHint: "needs Workers AI read permission", placeholder: "Paste your API token",
+    site: "dash.cloudflare.com", url: "https://dash.cloudflare.com/profile/api-tokens",
+    defaultModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    modelHint: "any @cf/… model path",
+    extraField: { id: "cfAccount", label: "Cloudflare Account ID", hint: "32-character hex, in your dashboard URL", placeholder: "e.g. 8f3a1c…" },
+    notes: [
+      "10,000 free Neurons a day across the open-model catalogue, no credit card.",
+      "Needs an Account ID as well as a token — both are on the dashboard page linked above.",
+      "The Workers AI API may refuse browser requests; if that happens, the error will say so."
+    ],
+    call: callCloudflare
+  },
+  {
+    id: "claude", name: "Claude Sonnet", badge: "Paid — Anthropic billing", free: false, icon: "Feather",
+    keyLabel: "Anthropic API key", keyHint: "starts with sk-ant-…", placeholder: "sk-ant-…",
+    site: "console.anthropic.com", url: "https://console.anthropic.com/settings/keys",
+    defaultModel: "claude-sonnet-5-5",
+    notes: [
+      "Not a free tier — Anthropic bills per token, so a full 9-agent run has a real cost.",
+      "Usually the strongest output of the seven, which matters most for the compliance audit and the rate card.",
+      "Browser calls need direct-access enabled on the key; if CORS blocks it, use Gemini."
+    ],
+    call: callClaude
+  }
+];
+const PROVIDER_BY_ID = {};
+PROVIDERS.forEach(p => { PROVIDER_BY_ID[p.id] = p; });
+const providerOf = id => PROVIDER_BY_ID[id] || PROVIDERS[0];
+
+function runModel(providerId, creds, system, user) {
+  const p = providerOf(providerId);
+  const apiKey = ((creds && creds.keys) || {})[p.id] || "";
+  if (!apiKey) throw new Error(`Add your ${p.name} key in API Key Settings before running the engine.`);
+  const model = (((creds && creds.models) || {})[p.id] || p.defaultModel).trim() || p.defaultModel;
+  return p.call({ apiKey, model, system, user, creds });
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   SMALL UI PRIMITIVES
+   ══════════════════════════════════════════════════════════════════ */
+const cx = (...a) => a.filter(Boolean).join(" ");
+
+function useCopy() {
+  const [copied, setCopied] = useState(null);
+  const copy = useCallback((text, id) => {
+    const done = () => { setCopied(id); setTimeout(() => setCopied(null), 1600); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallback(text, done));
+    } else fallback(text, done);
+  }, []);
+  return [copied, copy];
+}
+function fallback(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
+function CopyBtn({ text, id, copied, onCopy, label = "Copy Section" }) {
+  const isC = copied === id;
+  return (
+    <button onClick={() => onCopy(text, id)}
+      className={cx("group inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-wide transition-all",
+        isC ? "border-sage/40 bg-sagebg text-sage" : "border-hair bg-white text-taupe hover:border-terra/40 hover:text-terra")}>
+      <Icon name={isC ? "Check" : "Copy"} size={12} />
+      {isC ? "Copied" : label}
+    </button>
+  );
+}
+
+function Card({ children, className = "", title, eyebrow, icon, action }) {
+  return (
+    <section className={cx("rounded-2xl border border-hair bg-card shadow-soft", className)}>
+      {(title || action) && (
+        <header className="flex items-start justify-between gap-4 border-b border-hair2 px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            {eyebrow && (
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-terra">
+                {icon && <Icon name={icon} size={11} />}{eyebrow}
+              </div>
+            )}
+            {title && <h3 className="font-serif text-[22px] leading-tight text-ink">{title}</h3>}
+          </div>
+          {action}
+        </header>
+      )}
+      <div className="px-5 py-5 sm:px-6">{children}</div>
+    </section>
+  );
+}
+
+function Label({ children, hint }) {
+  return (
+    <div className="mb-2 flex items-baseline justify-between gap-3">
+      <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink/70">{children}</label>
+      {hint && <span className="text-[10px] text-taupe">{hint}</span>}
+    </div>
+  );
+}
+
+const inputCls = "w-full rounded-xl border border-hair bg-white px-3.5 py-2.5 text-[13.5px] text-ink placeholder:text-taupe/55 transition-shadow focus:border-terra/50 focus:ring-4 focus:ring-terra/8";
+
+function Chip({ active, onClick, children, icon, onRemove }) {
+  return (
+    <span className={cx("inline-flex items-center rounded-full border transition-all",
+      active ? "border-terra/35 bg-terrabg shadow-[inset_0_0_0_1px_rgba(200,109,81,0.08)]"
+             : "border-hair bg-white hover:border-taupe/35")}>
+      <button type="button" onClick={onClick}
+        className={cx("inline-flex items-center gap-1.5 py-1.5 pl-3 text-[12px] font-medium transition-colors",
+          onRemove ? "pr-1.5" : "pr-3", active ? "text-terradk" : "text-taupe hover:text-ink")}>
+        {icon && <Icon name={icon} size={12} />}
+        {children}
+      </button>
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label={"Remove " + children}
+          className="mr-1.5 rounded-full p-1 text-taupe/60 transition-colors hover:bg-white hover:text-terra">
+          <Icon name="X" size={10} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/* Numeric escape hatch beside every quick-select row. */
+function CustomNum({ value, onChange, label, min = 1, max = 999, suffix }) {
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-taupe">{label}</span>
+      <input type="number" min={min} max={max} value={value} inputMode="numeric"
+        onChange={e => {
+          const n = parseInt(e.target.value, 10);
+          onChange(Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);
+        }}
+        className="w-[72px] rounded-lg border border-hair bg-white px-2 py-1.5 text-center text-[13px] font-semibold text-ink transition-shadow focus:border-terra/50 focus:ring-4 focus:ring-terra/8" />
+      {suffix && <span className="text-[11.5px] text-taupe">{suffix}</span>}
+    </div>
+  );
+}
+
+function Segmented({ value, onChange, options, size = "md" }) {
+  return (
+    <div className="inline-flex w-full rounded-xl border border-hair bg-hair2/60 p-1">
+      {options.map(o => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)}
+          className={cx("flex-1 rounded-lg py-1.5 text-center font-medium transition-all",
+            size === "sm" ? "text-[12px]" : "text-[12.5px]",
+            value === o.value ? "bg-white text-ink shadow-[0_1px_2px_rgba(28,25,23,0.08)]" : "text-taupe hover:text-ink")}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Empty({ icon, title, body }) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-hair bg-white/50 px-8 py-16 text-center">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-hair bg-white text-terra">
+        <Icon name={icon} size={20} />
+      </div>
+      <h3 className="font-serif text-[22px] text-ink">{title}</h3>
+      <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-taupe">{body}</p>
+    </div>
+  );
+}
+
+function KV({ k, v }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-l-2 border-hair pl-3">
+      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-taupe">{k}</span>
+      <span className="text-[13px] leading-relaxed text-ink">{v}</span>
+    </div>
+  );
+}
+
+function Bullets({ items, accent = "terra" }) {
+  if (!items || !items.length) return null;
+  return (
+    <ul className="space-y-2">
+      {items.map((t, i) => (
+        <li key={i} className="flex gap-2.5 text-[13px] leading-relaxed text-ink/85">
+          <span className={cx("mt-[7px] h-1 w-1 shrink-0 rounded-full", accent === "sage" ? "bg-sage" : "bg-terra")} />
+          <span>{typeof t === "string" ? t : JSON.stringify(t)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   MARKDOWN SERIALIZERS (per-section copy + full export)
+   ══════════════════════════════════════════════════════════════════ */
+const L = v => Array.isArray(v) ? v.map(x => `- ${x}`).join("\n") : (v || "");
+
+const MD = {
+  a1: (d) => !d ? "" : [
+    `## Agent 1 — Brand & Monetization Strategist`,
+    ``, `**Pillar Bridge:** ${d.pillarBridge || ""}`,
+    ``, `**Positioning:** ${d.positioning || ""}`,
+    ``, `### Video Angles`,
+    ...(d.videoAngles || []).map(v => `- **Video ${v.videoNumber} — ${v.angleName}** (Pillar: ${v.pillar})\n  - Why it works: ${v.whyItWorks}\n  - Brand KPI: ${v.brandKpi}`),
+    ``, `### Client Upsells`,
+    ...(d.clientUpsells || []).map(u => `- **${u.item}** (${u.priceAdd}) — ${u.why}`),
+    ``, `### Organic Double-Dip`,
+    ...(d.organicDoubleDip || []).map(o => `- **${o.platform}** — ${o.play} _(${o.revenueNote || ""})_`)
+  ].join("\n"),
+
+  a2: (d) => !d ? "" : [`## Agent 2 — Hook & Psychology Architect`, ``,
+    ...(d.hooks || []).flatMap(h => [
+      `### Video ${h.videoNumber} — ${h.angleName || ""}`,
+      ...(h.variations || []).map((v, i) =>
+        `**Hook ${String.fromCharCode(65 + i)} · ${v.type}**\n- Spoken: "${v.spokenLine}"\n- On-screen text: ${v.onScreenText}\n- 0:00–0:02 visual: ${v.visualAction}\n- Trigger: ${v.trigger || ""}`),
+      ``
+    ])].join("\n"),
+
+  a3: (d) => !d ? "" : [`## Agent 3 — Direct-Response Scripts`, ``,
+    ...(d.scripts || []).flatMap(s => [
+      `### Video ${s.videoNumber} — ${s.title} (${s.angleName})`,
+      `_${s.durationSec}s · ${s.wordCount} words · ${s.toneNote || ""}_`, ``,
+      ...(s.beats || []).map(b => `**${b.timestamp}** _(${b.roll})_\n> ${b.line}\n*Direction: ${b.direction}*`),
+      s.ctaLine ? `\n**CTA:** ${s.ctaLine}` : "", ``
+    ])].join("\n"),
+
+  a4: (d) => !d ? "" : [`## Agent 4 — Batch Filming Shot List`, ``, d.shootSummary || "", ``,
+    ...(d.batches || []).flatMap(b => [
+      `### ${b.batchName}`,
+      `_Location: ${b.location} · Lens: ${b.lensSetup} · Setup ${b.setupTime} · Shoot ${b.shootTime}_`,
+      b.lightingSetup ? `_Lighting: ${b.lightingSetup}_` : "", ``,
+      `| # | Video | Lens & Setup | Framing & Lighting | Action | Duration |`,
+      `|---|-------|--------------|--------------------|--------|----------|`,
+      ...(b.shots || []).map(s => `| ${s.shotNumber}${s.macroHero ? " ★" : ""} | ${s.videoNumbers} | ${s.lensSetup} | ${s.framingLighting} | ${s.action} | ${s.duration} ${s.fps ? "· " + s.fps : ""} |`),
+      ``
+    ])].join("\n"),
+
+  a5: (d) => !d ? "" : [`## Agent 5 — Retention Edit & Audio Blueprint`, ``,
+    `### Cut Pacing`, L(d.cutPacing), ``,
+    `### Speed Ramps`, L(d.speedRamps), ``,
+    `### Voiceover EQ`, L(d.voiceoverEQ), ``,
+    `### Ambient & Music`, L(d.ambientAudio), d.musicDirection ? `\n${d.musicDirection}` : "", ``,
+    `### ASMR Foley`, L(d.asmrFoley), ``,
+    `### Captions & Safe Zones`, L(d.captionStyling), ``,
+    d.exportSettings ? `### Export\n${d.exportSettings}` : ""
+  ].join("\n"),
+
+  a6: (d) => !d ? "" : [`## Agent 6 — Growth, Captions & Cold Pitch`, ``,
+    `### Organic Repost Caption`, d.repostCaption || "", ``,
+    `**SEO Keywords:** ${(d.seoKeywords || []).join(" · ")}`, ``,
+    `### Portfolio Case-Study Blurb`, d.portfolioBlurb || "", ``,
+    `### Cold Pitch`, `**Subject:** ${d.coldPitch?.subject || ""}`, ``, d.coldPitch?.body || "", ``,
+    `### Target Brands`, ...(d.targetBrands || []).map(t => `- **${t.name}** — ${t.why}`)
+  ].join("\n"),
+
+  a7: (d) => !d ? "" : [`## Agent 7 — FTC & Platform Compliance Audit`, ``,
+    `### Claim Red-Flag Audit`,
+    ...(d.claimAudit || []).map(c => `- **[${c.riskLevel}] ${c.source || ""}**\n  - Original: "${c.originalLine}"\n  - Issue: ${c.issue}\n  - Compliant rewrite: "${c.compliantRewrite}"`),
+    ``, `### Disclosure Protocol`,
+    `**In-video:**`, L(d.disclosure?.inVideo), `**Spoken:**`, L(d.disclosure?.spoken), `**Caption:**`, L(d.disclosure?.caption),
+    ``, `### Whitelisting & Paid Amplification`,
+    ...(d.whitelisting || []).map(w => `- **${w.platform}** — ${w.requirement}`),
+    d.musicLicensing ? `\n**Music licensing:** ${d.musicLicensing}` : ""
+  ].join("\n"),
+
+  a8: (d) => !d ? "" : [`## Agent 8 — "1-to-9" Remix Matrix`, ``, d.matrixSummary || "", ``,
+    `**Extra filming required:**`, L(d.extraFilming), ``,
+    `| Variant | Hook | Body | CTA | Hypothesis | Extra Filming |`,
+    `|---------|------|------|-----|------------|---------------|`,
+    ...(d.remixMatrix || []).map(v => `| ${v.variantId} | ${v.hook} | ${v.body} | ${v.cta} | ${v.hypothesis} | ${v.extraFilmingMin} |`),
+    ``, `### Framing`, L(d.framingNotes), ``,
+    `### Retargeting Loops`, ...(d.loops || []).map(l => `- **${l.name}** (${l.duration}) — ${l.description} _${l.useCase || ""}_`)
+  ].join("\n"),
+
+  a9: (d) => !d ? "" : [`## Agent 9 — Rate Card, Usage Rights & Scope`, ``,
+    ...(d.tiers || []).flatMap(t => [
+      `### ${t.tier} — ${t.priceRange}`,
+      L(t.includes), ``, `**Usage rights:** ${t.usageRights}`, `**Term:** ${t.term}`, ``
+    ]),
+    `### Contract & Revision Guardrails`,
+    ...(d.guardrails || []).map(g => `**${g.title}**\n> ${g.clause}\n`),
+    d.negotiationNote ? `\n**Negotiation note:** ${d.negotiationNote}` : ""
+  ].join("\n")
+};
+
+function buildFullMarkdown(brief, out) {
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const head = [
+    `# UGC Production Sheet — ${brief.productName || "Untitled Product"}`,
+    ``, `_Generated by UGC Studio Engine · ${date}_`, ``,
+    `| | |`, `|---|---|`,
+    `| **Deal type** | ${brief.dealType === "paid" ? "Paid Brand Brief" : "Organic / Affiliate"} |`,
+    `| **Deliverables** | ${brief.videoCount} × ${brief.videoLength}s |`,
+    `| **Hook variations** | ${brief.hookVariations} per video |`,
+    `| **Cast & locations** | ${brief.cast.map(id => (CAST_OPTIONS.find(c => c.id === id) || {}).label).filter(Boolean).join(", ")} |`,
+    `| **Creator pillars** | ${brief.pillars} |`,
+    ``, `**Product details:** ${brief.productDetails || "—"}`, ``,
+    `**Brand brief:** ${brief.brandBrief || "—"}`, ``, `---`, ``
+  ].join("\n");
+  return head + [MD.a1(out.agent1), MD.a2(out.agent2), MD.a3(out.agent3), MD.a4(out.agent4),
+    MD.a5(out.agent5), MD.a7(out.agent7), MD.a8(out.agent8), MD.a9(out.agent9), MD.a6(out.agent6)]
+    .filter(Boolean).join("\n\n---\n\n");
+}
+
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   API KEY MODAL
+   ══════════════════════════════════════════════════════════════════ */
+function maskKey(k) {
+  const s = String(k || "");
+  if (!s) return "";
+  return s.length <= 12 ? s.slice(0, 2) + "…" + s.slice(-2) : s.slice(0, 6) + "…" + s.slice(-4);
+}
+
+function ApiModal({ open, onClose, creds, setCreds, provider, setProvider }) {
+  const p = providerOf(provider);
+  const [draftKey, setDraftKey] = useState("");
+  const [draftModel, setDraftModel] = useState("");
+  const [draftExtra, setDraftExtra] = useState("");
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraftKey((creds.keys || {})[p.id] || "");
+    setDraftModel((creds.models || {})[p.id] || p.defaultModel);
+    setDraftExtra(creds.cfAccount || "");
+    setShow(false);
+  }, [open, provider]);
+  useEffect(() => {
+    const h = e => e.key === "Escape" && onClose();
+    if (open) window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [open, onClose]);
+  if (!open) return null;
+
+  const save = () => {
+    setCreds(c => ({
+      ...c,
+      keys:   { ...(c.keys || {}),   [p.id]: draftKey.trim() },
+      models: { ...(c.models || {}), [p.id]: (draftModel.trim() || p.defaultModel) },
+      cfAccount: p.extraField ? draftExtra.trim() : (c.cfAccount || "")
+    }));
+    onClose();
+  };
+  const clearThis = () => {
+    setDraftKey("");
+    setCreds(c => ({ ...c, keys: { ...(c.keys || {}), [p.id]: "" } }));
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 px-4 py-10 backdrop-blur-[3px]" onClick={onClose}>
+      <div className="fade-in w-full max-w-lg rounded-3xl border border-hair bg-card shadow-lift" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between border-b border-hair2 px-7 py-6">
+          <div>
+            <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-terra">
+              <Icon name="KeyRound" size={11} /> Connection
+            </div>
+            <h2 className="font-serif text-[28px] leading-tight text-ink">API Key Settings</h2>
+          </div>
+          <button onClick={onClose} className="rounded-full border border-hair p-2 text-taupe transition hover:border-taupe/40 hover:text-ink">
+            <Icon name="X" size={14} />
+          </button>
+        </div>
+
+        <div className="space-y-6 px-7 py-6">
+          <p className="text-[13.5px] leading-relaxed text-taupe">
+            Pick a provider, create a key on their site, and paste it below. Six of the seven have a genuinely free tier.
+            Keys are saved only in this browser's <span className="font-medium text-ink">localStorage</span> and are sent straight to the provider you chose — never to any server of ours.
+          </p>
+
+          <div>
+            <Label hint="each keeps its own key">Provider</Label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {PROVIDERS.map(m => {
+                const on = provider === m.id;
+                const hasKey = !!(creds.keys || {})[m.id];
+                return (
+                  <button key={m.id} type="button" onClick={() => setProvider(m.id)}
+                    className={cx("flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all",
+                      on ? "border-terra/40 bg-terrabg" : "border-hair bg-white hover:border-taupe/30")}>
+                    <span className={cx("mt-0.5 shrink-0", on ? "text-terra" : "text-taupe")}><Icon name={m.icon} size={16} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-[13px] font-semibold text-ink">{m.name}</span>
+                        {hasKey && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sage" title="Key saved" />}
+                      </span>
+                      <span className={cx("mt-0.5 block text-[10.5px] font-medium uppercase tracking-[0.08em]",
+                        m.free ? "text-sage" : "text-terra")}>{m.badge}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-hair bg-hair2/40 p-4">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[12.5px] font-semibold text-ink">{p.name}</h4>
+              <a href={p.url} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-terra underline decoration-terra/30 underline-offset-2 hover:decoration-terra">
+                Get a key at {p.site}<Icon name="ExternalLink" size={10} />
+              </a>
+            </div>
+            <ul className="space-y-1.5">
+              {p.notes.map((n, i) => (
+                <li key={i} className="flex gap-2 text-[12px] leading-relaxed text-taupe">
+                  <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-taupe/50" />{n}
+                </li>
+              ))}
+            </ul>
+            {p.warn && (
+              <p className="mt-3 flex gap-2 rounded-lg border border-terra/25 bg-terrabg px-3 py-2 text-[11.5px] leading-relaxed text-terradk">
+                <Icon name="TriangleAlert" size={12} className="mt-0.5 shrink-0" />{p.warn}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <Label hint={p.keyHint}>{p.keyLabel}</Label>
+            <div className="relative">
+              {/* Deliberately a text input with CSS masking: a type="password" field here
+                  gets targeted by browser password managers, which silently autofilled an
+                  unrelated account credential into it. */}
+              <input id="api-key-field" name="ugcse-provider-key" type="text"
+                value={draftKey} onChange={e => setDraftKey(e.target.value)}
+                placeholder={p.placeholder} spellCheck="false"
+                autoComplete="off" data-lpignore="true" data-1p-ignore data-form-type="other"
+                className={cx(inputCls, "pr-10 font-mono text-[12.5px]", !show && "masked-key")} />
+              <button type="button" onClick={() => setShow(s => !s)} aria-label={show ? "Hide key" : "Show key"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-taupe hover:text-ink">
+                <Icon name={show ? "EyeOff" : "Eye"} size={14} />
+              </button>
+            </div>
+            {(creds.keys || {})[p.id] ? (
+              <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-taupe">
+                <Icon name="Check" size={10} className="text-sage" />
+                Saved for {p.name}:
+                <code className="rounded bg-hair2 px-1.5 py-0.5 font-mono text-ink">{maskKey((creds.keys || {})[p.id])}</code>
+                <button type="button" onClick={clearThis} className="font-medium text-terra hover:underline">Clear</button>
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-taupe">
+                Nothing saved yet. If your browser's password manager fills this field, clear it and paste the API key instead.
+              </p>
+            )}
+          </div>
+
+          {p.extraField && (
+            <div>
+              <Label hint={p.extraField.hint}>{p.extraField.label}</Label>
+              <input id="api-extra-field" value={draftExtra} onChange={e => setDraftExtra(e.target.value)}
+                placeholder={p.extraField.placeholder} spellCheck="false"
+                className={inputCls + " font-mono text-[12.5px]"} />
+            </div>
+          )}
+
+          <div>
+            <Label hint={p.modelHint || "editable — paste any model id"}>Model</Label>
+            <div className="flex gap-2">
+              <input id="api-model-field" value={draftModel} onChange={e => setDraftModel(e.target.value)} spellCheck="false"
+                className={inputCls + " font-mono text-[12.5px]"} />
+              {draftModel.trim() !== p.defaultModel && (
+                <button type="button" onClick={() => setDraftModel(p.defaultModel)}
+                  className="shrink-0 rounded-xl border border-hair px-3 text-[11.5px] font-medium text-taupe hover:border-taupe/40 hover:text-ink">Reset</button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-hair2 px-7 py-5">
+          <button onClick={clearThis}
+            className="text-[12px] font-medium text-taupe underline-offset-2 hover:text-ink hover:underline">Clear this key</button>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="rounded-full border border-hair px-5 py-2.5 text-[13px] font-medium text-taupe transition hover:border-taupe/40 hover:text-ink">Cancel</button>
+            <button onClick={save} className="rounded-full bg-terra px-6 py-2.5 text-[13px] font-semibold text-white shadow-soft transition hover:bg-terradk">Save key</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   BRIEF BUILDER
+   ══════════════════════════════════════════════════════════════════ */
+function BriefBuilder({ brief, setBrief, onGenerate, busy, hasKey, onOpenKeys }) {
+  const [castDraft, setCastDraft] = useState("");
+  const set = (k, v) => setBrief(b => ({ ...b, [k]: v }));
+  const toggleCast = id => setBrief(b => ({
+    ...b, cast: b.cast.includes(id) ? b.cast.filter(c => c !== id) : [...b.cast, id]
+  }));
+  const addCustomCast = () => {
+    const label = castDraft.trim();
+    if (!label) return;
+    setBrief(b => {
+      const existing = allCast(b).find(c => c.label.toLowerCase() === label.toLowerCase());
+      if (existing) return { ...b, cast: b.cast.includes(existing.id) ? b.cast : [...b.cast, existing.id] };
+      const id = "custom-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+      return { ...b, customCast: [...(b.customCast || []), { id, label }], cast: [...b.cast, id] };
+    });
+    setCastDraft("");
+  };
+  const removeCustomCast = id => setBrief(b => ({
+    ...b,
+    customCast: (b.customCast || []).filter(c => c.id !== id),
+    cast: b.cast.filter(c => c !== id)
+  }));
+  const ready = brief.productName.trim().length > 1;
+
+  return (
+    <div className="space-y-5">
+      <Card eyebrow="Step 01" icon="Package" title="Product">
+        <div className="space-y-4">
+          <div>
+            <Label>Product name</Label>
+            <input className={inputCls} value={brief.productName} placeholder="e.g. Lumera Barrier Repair Ceramide Serum"
+              onChange={e => set("productName", e.target.value)} />
+          </div>
+          <div>
+            <Label hint="price · benefits · link">Details & key benefits</Label>
+            <textarea rows={4} className={inputCls + " resize-y leading-relaxed"} value={brief.productDetails}
+              placeholder="Price, format, 3–4 key benefits, hero ingredient or feature, product link…"
+              onChange={e => set("productDetails", e.target.value)} />
+          </div>
+        </div>
+      </Card>
+
+      <Card eyebrow="Step 02" icon="Target" title="Brief & Goals">
+        <div className="space-y-4">
+          <Segmented value={brief.dealType} onChange={v => set("dealType", v)}
+            options={[{ value: "paid", label: "Paid Brand Brief" }, { value: "organic", label: "Organic / I Own It" }]} />
+          <div>
+            <Label hint={brief.dealType === "paid" ? "what the brand asked for" : "what you want from it"}>Brand brief & goals</Label>
+            <textarea rows={5} className={inputCls + " resize-y leading-relaxed"} value={brief.brandBrief}
+              placeholder={brief.dealType === "paid"
+                ? "Target audience, KPI, mandatories, claims to avoid, where it will run…"
+                : "Who you're selling to, the affiliate platform, the conversion you want, the angle you believe in…"}
+              onChange={e => set("brandBrief", e.target.value)} />
+          </div>
+        </div>
+      </Card>
+
+      <Card eyebrow="Step 03" icon="Clapperboard" title="Deliverables">
+        <div className="space-y-5">
+          <div>
+            <Label hint={`${brief.videoCount} video${brief.videoCount > 1 ? "s" : ""}`}>Video count</Label>
+            <div className="flex gap-2">
+              {[1, 2, 3, 4, 5].map(n => (
+                <button key={n} type="button" onClick={() => set("videoCount", n)}
+                  className={cx("h-10 flex-1 rounded-xl border text-[13.5px] font-semibold transition-all",
+                    brief.videoCount === n ? "border-terra/40 bg-terra text-white shadow-soft" : "border-hair bg-white text-taupe hover:border-taupe/30 hover:text-ink")}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <CustomNum label="Custom" value={brief.videoCount} min={1} max={30}
+              onChange={v => set("videoCount", v)} suffix="videos" />
+          </div>
+          <div>
+            <Label hint={wordBand(brief.videoLength)}>Video length</Label>
+            <Segmented value={brief.videoLength} onChange={v => set("videoLength", v)} size="sm"
+              options={[15, 30, 45, 60].map(s => ({ value: s, label: s + "s" }))} />
+            <CustomNum label="Custom sec" value={brief.videoLength} min={5} max={600}
+              onChange={v => set("videoLength", v)} suffix={`≈ ${wordBand(brief.videoLength)} · ${beatCount(brief.videoLength)} beats`} />
+          </div>
+          <div>
+            <Label hint="per video">Hook variations</Label>
+            <Segmented value={brief.hookVariations} onChange={v => set("hookVariations", v)} size="sm"
+              options={[{ value: 1, label: "1" }, { value: 2, label: "2" }, { value: 3, label: "3" }]} />
+            <CustomNum label="Custom" value={brief.hookVariations} min={1} max={12}
+              onChange={v => set("hookVariations", v)} suffix="hooks each" />
+          </div>
+        </div>
+      </Card>
+
+      <Card eyebrow="Step 04" icon="Users" title="Cast & Location">
+        <div className="flex flex-wrap gap-2">
+          {allCast(brief).map(c => (
+            <Chip key={c.id} icon={c.custom ? "MapPinPlus" : c.icon} active={brief.cast.includes(c.id)}
+              onClick={() => toggleCast(c.id)}
+              onRemove={c.custom ? () => removeCustomCast(c.id) : null}>{c.label}</Chip>
+          ))}
+        </div>
+        <div className="mt-3 flex gap-2">
+          <input id="custom-cast-input" value={castDraft} onChange={e => setCastDraft(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addCustomCast(); } }}
+            placeholder="Add custom cast or location…" className={inputCls + " text-[12.5px]"} />
+          <button type="button" onClick={addCustomCast} disabled={!castDraft.trim()}
+            className="shrink-0 rounded-xl border border-hair bg-white px-4 text-[12.5px] font-semibold text-terra transition hover:border-terra/40 disabled:opacity-40">
+            Add
+          </button>
+        </div>
+        <p className="mt-3 text-[11.5px] leading-relaxed text-taupe">Only selected cast and rooms will appear in the shot list — every shot stays filmable solo on a tripod.</p>
+      </Card>
+
+      <Card eyebrow="Step 05" icon="Sparkles" title="Creator Brand Pillars">
+        <textarea rows={2} className={inputCls + " resize-y leading-relaxed"} value={brief.pillars}
+          onChange={e => set("pillars", e.target.value)} placeholder="Comma-separated niches…" />
+        <div className="mt-2.5 flex items-center justify-between gap-3">
+          <p className="text-[11.5px] text-taupe">Editable — swap in your own niche in seconds.</p>
+          {brief.pillars !== DEFAULT_PILLARS && (
+            <button onClick={() => set("pillars", DEFAULT_PILLARS)} className="shrink-0 text-[11.5px] font-medium text-terra hover:underline">Reset to preset</button>
+          )}
+        </div>
+      </Card>
+
+      <div className="sticky bottom-4 z-20">
+        <button onClick={onGenerate} disabled={busy || !ready}
+          className={cx("group flex w-full items-center justify-center gap-2.5 rounded-2xl px-6 py-4 text-[14.5px] font-semibold tracking-tight shadow-lift transition-all",
+            busy || !ready ? "cursor-not-allowed bg-hair text-taupe shadow-none" : "bg-terra text-white hover:bg-terradk hover:shadow-[0_20px_44px_-18px_rgba(200,109,81,0.65)]")}>
+          <Icon name={busy ? "Loader" : "Wand"} size={17} className={busy ? "animate-spin" : "transition-transform group-hover:rotate-6"} />
+          {busy ? "Running 9 agents…" : "Generate 9-Agent Production Suite"}
+        </button>
+        {!hasKey && (
+          <button onClick={onOpenKeys} className="mt-2 w-full text-center text-[11.5px] font-medium text-taupe hover:text-terra">
+            No API key saved yet — add one to run the engine →
+          </button>
+        )}
+        {!ready && hasKey && <p className="mt-2 text-center text-[11.5px] text-taupe">Add a product name to begin.</p>}
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   AGENT PROGRESS
+   ══════════════════════════════════════════════════════════════════ */
+function AgentProgress({ activeAgent, doneUpTo, error }) {
+  return (
+    <div className="rounded-2xl border border-hair bg-card p-6 shadow-soft sm:p-8">
+      <div className="mb-6 flex items-center gap-3">
+        <span className="relative flex h-2.5 w-2.5">
+          <span className="pulse-ring absolute inline-flex h-2.5 w-2.5 rounded-full bg-terra" />
+        </span>
+        <div>
+          <h3 className="font-serif text-[24px] leading-tight text-ink">Production suite in progress</h3>
+          <p className="text-[12.5px] text-taupe">Nine specialist agents are running in sequence. This usually takes 40–90 seconds.</p>
+        </div>
+      </div>
+      <ol className="space-y-1">
+        {AGENTS.map(a => {
+          const done = a.n <= doneUpTo;
+          const active = a.n === activeAgent;
+          return (
+            <li key={a.n} className={cx("flex items-center gap-3.5 rounded-xl px-3 py-2.5 transition-all",
+              active ? "bg-terrabg" : done ? "" : "opacity-45")}>
+              <span className={cx("flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold",
+                done ? "border-sage/35 bg-sagebg text-sage" : active ? "border-terra/40 bg-white text-terra" : "border-hair bg-white text-taupe")}>
+                {done ? <Icon name="Check" size={12} /> : a.n}
+              </span>
+              <span className={cx("flex items-center gap-2 text-[13px]", active ? "font-semibold text-ink" : "text-ink/75")}>
+                <Icon name={a.icon} size={13} className={done ? "text-sage" : active ? "text-terra" : "text-taupe"} />
+                {a.name}
+              </span>
+              {active && <span className="ml-auto flex h-1.5 w-16 overflow-hidden rounded-full bg-hair"><span className="shimmer h-full w-full" /></span>}
+              {done && <span className="ml-auto text-[10px] font-semibold uppercase tracking-[0.12em] text-sage">Done</span>}
+            </li>
+          );
+        })}
+      </ol>
+      {error && (
+        <div className="mt-5 flex gap-2.5 rounded-xl border border-terra/25 bg-terrabg p-4 text-[12.5px] leading-relaxed text-terradk">
+          <span className="mt-0.5 shrink-0"><Icon name="TriangleAlert" size={14} /></span>
+          <span>{error}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   OUTPUT PANELS
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ---------- TAB 1 : Strategy & Hooks ---------- */
+function TabStrategy({ out, copied, copy }) {
+  const a1 = out.agent1, a2 = out.agent2;
+  if (!a1 && !a2) return <Empty icon="Compass" title="Strategy lands here" body="Agent 1 maps the product to your pillars; Agent 2 writes the scroll-stopping hooks." />;
+  return (
+    <div className="space-y-5">
+      {a1 && (
+        <Card eyebrow="Agent 1" icon="Compass" title="Brand & Monetization Strategy"
+          action={<CopyBtn text={MD.a1(a1)} id="a1" copied={copied} onCopy={copy} />}>
+          <div className="space-y-5">
+            <div className="rounded-xl border border-hair bg-hair2/40 p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-taupe">Pillar bridge</p>
+              <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink">{a1.pillarBridge}</p>
+              {a1.positioning && <p className="mt-3 border-t border-hair pt-3 font-serif text-[17px] leading-snug text-ink">"{a1.positioning}"</p>}
+            </div>
+
+            <div>
+              <h4 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70">Video angles</h4>
+              <div className="grid gap-3 lg:grid-cols-2">
+                {(a1.videoAngles || []).map((v, i) => (
+                  <div key={i} className="rounded-xl border border-hair bg-white p-4">
+                    <div className="mb-2 flex items-center gap-2">
+                      <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">VIDEO {v.videoNumber}</span>
+                      {v.pillar && <span className="rounded-full bg-sagebg px-2 py-0.5 text-[10px] font-medium text-sage">{v.pillar}</span>}
+                    </div>
+                    <p className="font-serif text-[19px] leading-tight text-ink">{v.angleName}</p>
+                    <p className="mt-2 text-[12.5px] leading-relaxed text-taupe">{v.whyItWorks}</p>
+                    {v.brandKpi && <p className="mt-2.5 border-t border-hair2 pt-2.5 text-[11.5px] text-ink/70"><span className="font-semibold">KPI · </span>{v.brandKpi}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-hair p-4">
+                <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-terra"><Icon name="TrendingUp" size={11} />Client upsells</h4>
+                <div className="space-y-3">
+                  {(a1.clientUpsells || []).map((u, i) => (
+                    <div key={i} className="border-l-2 border-terra/30 pl-3">
+                      <p className="text-[13px] font-semibold text-ink">{u.item} {u.priceAdd && <span className="font-normal text-terra">· {u.priceAdd}</span>}</p>
+                      <p className="text-[12px] leading-relaxed text-taupe">{u.why}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="rounded-xl border border-hair p-4">
+                <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-sage"><Icon name="Repeat" size={11} />Organic double-dip</h4>
+                <div className="space-y-3">
+                  {(a1.organicDoubleDip || []).map((o, i) => (
+                    <div key={i} className="border-l-2 border-sage/30 pl-3">
+                      <p className="text-[13px] font-semibold text-ink">{o.platform}</p>
+                      <p className="text-[12px] leading-relaxed text-taupe">{o.play}</p>
+                      {o.revenueNote && <p className="mt-0.5 text-[11px] italic text-sage">{o.revenueNote}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {a2 && (
+        <Card eyebrow="Agent 2" icon="Zap" title="Scroll-Stopping Hooks"
+          action={<CopyBtn text={MD.a2(a2)} id="a2" copied={copied} onCopy={copy} />}>
+          <div className="space-y-6">
+            {(a2.hooks || []).map((h, i) => (
+              <div key={i}>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-ink px-2.5 py-0.5 text-[10px] font-semibold text-white">VIDEO {h.videoNumber}</span>
+                  <span className="text-[12.5px] text-taupe">{h.angleName}</span>
+                </div>
+                <div className="grid gap-3 xl:grid-cols-3">
+                  {(h.variations || []).map((v, j) => (
+                    <div key={j} className="flex flex-col rounded-xl border border-hair bg-white p-4 transition-shadow hover:shadow-soft">
+                      <div className="mb-2.5 flex items-center justify-between gap-2">
+                        <span className="rounded-full border border-terra/25 bg-terrabg px-2 py-0.5 text-[10px] font-semibold tracking-wide text-terradk">HOOK {String.fromCharCode(65 + j)}</span>
+                        <span className="text-right text-[10px] uppercase tracking-wide text-taupe">{v.type}</span>
+                      </div>
+                      <p className="font-serif text-[18px] leading-snug text-ink">"{v.spokenLine}"</p>
+                      <div className="mt-3 space-y-2 border-t border-hair2 pt-3 text-[12px]">
+                        <div className="flex gap-2"><Icon name="Type" size={12} className="mt-0.5 shrink-0 text-taupe" /><span className="font-semibold uppercase tracking-wide text-ink">{v.onScreenText}</span></div>
+                        <div className="flex gap-2"><Icon name="Video" size={12} className="mt-0.5 shrink-0 text-taupe" /><span className="leading-relaxed text-taupe">{v.visualAction}</span></div>
+                        {v.trigger && <div className="flex gap-2"><Icon name="Brain" size={12} className="mt-0.5 shrink-0 text-sage" /><span className="leading-relaxed italic text-sage">{v.trigger}</span></div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ---------- TAB 2 : Scripts & A/B ---------- */
+function TabScripts({ out, copied, copy }) {
+  const a3 = out.agent3, a8 = out.agent8;
+  if (!a3 && !a8) return <Empty icon="PenLine" title="Scripts land here" body="Agent 3 writes duration-calibrated scripts; Agent 8 multiplies them into a testable ad matrix." />;
+  return (
+    <div className="space-y-5">
+      {a3 && (a3.scripts || []).map((s, i) => (
+        <Card key={i} eyebrow={`Agent 3 · Video ${s.videoNumber}`} icon="PenLine" title={s.title}
+          action={<CopyBtn text={MD.a3({ scripts: [s] })} id={"s" + i} copied={copied} onCopy={copy} label="Copy Script" />}>
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="rounded-full border border-hair bg-hair2/60 px-2.5 py-1 font-medium text-ink/75">{s.angleName}</span>
+            <span className="rounded-full border border-hair bg-white px-2.5 py-1 text-taupe"><Icon name="Clock" size={10} className="mr-1 inline" />{s.durationSec}s</span>
+            <span className="rounded-full border border-hair bg-white px-2.5 py-1 text-taupe">{s.wordCount} words</span>
+            {s.toneNote && <span className="text-taupe italic">{s.toneNote}</span>}
+          </div>
+          <div className="space-y-0">
+            {(s.beats || []).map((b, j) => (
+              <div key={j} className="group relative flex gap-4 border-l-2 border-hair pl-4 pb-5 last:pb-0">
+                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full border-2 border-white bg-terra" />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                    <code className="rounded bg-ink px-1.5 py-0.5 font-mono text-[10.5px] text-white">{b.timestamp}</code>
+                    <span className={cx("rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                      /voice/i.test(b.roll) ? "bg-sagebg text-sage" : "bg-terrabg text-terradk")}>{b.roll}</span>
+                  </div>
+                  <p className="font-serif text-[18.5px] leading-snug text-ink">{b.line}</p>
+                  {b.direction && <p className="mt-1.5 flex gap-1.5 text-[12px] italic leading-relaxed text-taupe"><Icon name="Clapperboard" size={11} className="mt-0.5 shrink-0" />{b.direction}</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+          {s.ctaLine && (
+            <div className="mt-4 rounded-xl border border-terra/25 bg-terrabg px-4 py-3">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-terradk">Closing CTA</span>
+              <p className="mt-1 font-serif text-[17px] text-ink">{s.ctaLine}</p>
+            </div>
+          )}
+        </Card>
+      ))}
+
+      {a8 && (
+        <Card eyebrow="Agent 8" icon="Shuffle" title={'The "1-to-9" Remix Matrix'}
+          action={<CopyBtn text={MD.a8(a8)} id="a8" copied={copied} onCopy={copy} />}>
+          <div className="space-y-5">
+            {a8.matrixSummary && <p className="text-[13.5px] leading-relaxed text-ink/85">{a8.matrixSummary}</p>}
+            {a8.extraFilming && a8.extraFilming.length > 0 && (
+              <div className="rounded-xl border border-sage/25 bg-sagebg p-4">
+                <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-sage"><Icon name="Timer" size={11} />Under 5 extra minutes of filming</h4>
+                <Bullets items={a8.extraFilming} accent="sage" />
+              </div>
+            )}
+            <div className="-mx-5 overflow-x-auto px-5 sm:-mx-6 sm:px-6">
+              <table className="w-full min-w-[720px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-hair text-[10px] uppercase tracking-[0.12em] text-taupe">
+                    {["Variant", "Hook", "Body", "CTA", "Test hypothesis", "Extra film"].map(h => <th key={h} className="pb-2.5 pr-4 font-semibold">{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(a8.remixMatrix || []).map((v, i) => (
+                    <tr key={i} className="border-b border-hair2 align-top text-[12.5px] last:border-0">
+                      <td className="py-3 pr-4"><span className="rounded-md bg-ink px-2 py-0.5 font-mono text-[10.5px] font-semibold text-white">{v.variantId}</span></td>
+                      <td className="py-3 pr-4 text-ink">{v.hook}</td>
+                      <td className="py-3 pr-4 text-taupe">{v.body}</td>
+                      <td className="py-3 pr-4 text-ink">{v.cta}</td>
+                      <td className="py-3 pr-4 italic text-taupe">{v.hypothesis}</td>
+                      <td className="py-3 pr-2 whitespace-nowrap text-sage">{v.extraFilmingMin}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-hair p-4">
+                <h4 className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="Crop" size={11} />9:16 vs 4:5 safe framing</h4>
+                <Bullets items={a8.framingNotes} />
+              </div>
+              <div className="rounded-xl border border-hair p-4">
+                <h4 className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="RefreshCw" size={11} />5-second retargeting loops</h4>
+                <div className="space-y-3">
+                  {(a8.loops || []).map((l, i) => (
+                    <div key={i} className="border-l-2 border-terra/30 pl-3">
+                      <p className="text-[13px] font-semibold text-ink">{l.name} <span className="font-normal text-taupe">· {l.duration}</span></p>
+                      <p className="text-[12px] leading-relaxed text-taupe">{l.description}</p>
+                      {l.useCase && <p className="mt-0.5 text-[11px] italic text-sage">{l.useCase}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ---------- TAB 3 : Macro Shot List ---------- */
+function TabShots({ out, copied, copy, checked, toggle, resetChecks }) {
+  const a4 = out.agent4;
+  if (!a4) return <Empty icon="Camera" title="Your shot list lands here" body="Agent 4 batches every shot by location and lens so you never move the lights twice." />;
+  const all = (a4.batches || []).flatMap(b => (b.shots || []).map(s => b.batchName + "::" + s.shotNumber));
+  const doneCount = all.filter(id => checked[id]).length;
+  const pct = all.length ? Math.round(doneCount / all.length * 100) : 0;
+
+  return (
+    <div className="space-y-5">
+      <Card eyebrow="Agent 4" icon="Camera" title="Batch Filming Shot List"
+        action={<div className="flex gap-2">
+          {doneCount > 0 && <button onClick={resetChecks} className="rounded-full border border-hair bg-white px-3 py-1.5 text-[11px] font-medium text-taupe hover:border-taupe/40 hover:text-ink">Reset</button>}
+          <CopyBtn text={MD.a4(a4)} id="a4" copied={copied} onCopy={copy} />
+        </div>}>
+        {a4.shootSummary && <p className="text-[13.5px] leading-relaxed text-ink/85">{a4.shootSummary}</p>}
+        <div className="mt-4 flex items-center gap-3">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-hair">
+            <div className="h-full rounded-full bg-sage transition-all duration-500" style={{ width: pct + "%" }} />
+          </div>
+          <span className="shrink-0 text-[11.5px] font-semibold text-sage">{doneCount}/{all.length} shots</span>
+        </div>
+        <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-taupe"><Icon name="Smartphone" size={11} />Open this on your phone and tick shots off as you film. Progress saves to this browser.</p>
+      </Card>
+
+      {(a4.batches || []).map((b, i) => {
+        const bShots = b.shots || [];
+        const bDone = bShots.filter(s => checked[b.batchName + "::" + s.shotNumber]).length;
+        const complete = bShots.length > 0 && bDone === bShots.length;
+        return (
+          <Card key={i} className={complete ? "opacity-70" : ""}
+            eyebrow={`Batch ${i + 1}${complete ? " · Complete" : ""}`} icon={complete ? "CircleCheck" : "Aperture"} title={b.batchName}
+            action={<CopyBtn text={MD.a4({ batches: [b] })} id={"b" + i} copied={copied} onCopy={copy} label="Copy Batch" />}>
+            <div className="mb-4 flex flex-wrap gap-2 text-[11px]">
+              {b.location && <span className="inline-flex items-center gap-1 rounded-full border border-hair bg-white px-2.5 py-1 text-taupe"><Icon name="MapPin" size={10} />{b.location}</span>}
+              {b.lensSetup && <span className="inline-flex items-center gap-1 rounded-full border border-hair bg-white px-2.5 py-1 text-taupe"><Icon name="Aperture" size={10} />{b.lensSetup}</span>}
+              {b.setupTime && <span className="inline-flex items-center gap-1 rounded-full border border-hair bg-white px-2.5 py-1 text-taupe"><Icon name="Wrench" size={10} />Setup {b.setupTime}</span>}
+              {b.shootTime && <span className="inline-flex items-center gap-1 rounded-full border border-hair bg-white px-2.5 py-1 text-taupe"><Icon name="Clock" size={10} />Shoot {b.shootTime}</span>}
+            </div>
+            {b.lightingSetup && <p className="mb-4 flex gap-2 rounded-xl border border-hair bg-hair2/40 p-3 text-[12.5px] leading-relaxed text-ink/80"><Icon name="Lightbulb" size={13} className="mt-0.5 shrink-0 text-terra" />{b.lightingSetup}</p>}
+
+            <div className="space-y-2">
+              {bShots.map((s, j) => {
+                const id = b.batchName + "::" + s.shotNumber;
+                const on = !!checked[id];
+                return (
+                  <div key={j} onClick={() => toggle(id)}
+                    className={cx("flex cursor-pointer gap-3.5 rounded-xl border p-3.5 transition-all",
+                      on ? "border-sage/30 bg-sagebg/60" : "border-hair bg-white hover:border-taupe/25 hover:shadow-soft")}>
+                    <button type="button" aria-pressed={on} onClick={e => { e.stopPropagation(); toggle(id); }}
+                      className={cx("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all",
+                        on ? "border-sage bg-sage text-white" : "border-hair bg-white text-transparent hover:border-sage/50")}>
+                      <Icon name="Check" size={12} strokeWidth={3} />
+                    </button>
+                    <div className={cx("min-w-0 flex-1", on && "line-through decoration-sage/40")}>
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5 no-underline">
+                        <span className="rounded-md bg-ink px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">{s.shotNumber}</span>
+                        <span className="rounded-full border border-hair bg-hair2/60 px-2 py-0.5 text-[10px] text-ink/70">Video {s.videoNumbers}</span>
+                        {s.macroHero && <span className="inline-flex items-center gap-1 rounded-full bg-terrabg px-2 py-0.5 text-[10px] font-semibold text-terradk"><Icon name="Star" size={9} />Macro hero</span>}
+                        {s.reusable && <span className="inline-flex items-center gap-1 rounded-full bg-sagebg px-2 py-0.5 text-[10px] font-semibold text-sage"><Icon name="Recycle" size={9} />Reusable</span>}
+                      </div>
+                      <p className="text-[13.5px] font-medium leading-snug text-ink">{s.action}</p>
+                      <div className="mt-2 grid gap-1.5 text-[11.5px] text-taupe sm:grid-cols-2">
+                        <span className="flex gap-1.5"><Icon name="Aperture" size={11} className="mt-0.5 shrink-0" />{s.lensSetup}</span>
+                        <span className="flex gap-1.5"><Icon name="Frame" size={11} className="mt-0.5 shrink-0" />{s.framingLighting}</span>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-[12px] font-semibold text-ink">{s.duration}</p>
+                      {s.fps && <p className="text-[10px] text-taupe">{s.fps}</p>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- TAB 4 : Edit & Compliance ---------- */
+function TabEdit({ out, copied, copy }) {
+  const a5 = out.agent5, a7 = out.agent7;
+  if (!a5 && !a7) return <Empty icon="Scissors" title="Edit blueprint lands here" body="Agent 5 sets pacing and audio; Agent 7 audits every claim and disclosure before it ships." />;
+  const riskTone = r => /high/i.test(r) ? "border-terra/30 bg-terrabg text-terradk"
+    : /med/i.test(r) ? "border-amber-300/50 bg-amber-50 text-amber-800" : "border-sage/30 bg-sagebg text-sage";
+  return (
+    <div className="space-y-5">
+      {a7 && (
+        <Card eyebrow="Agent 7" icon="ShieldCheck" title="FTC & Platform Compliance Audit"
+          action={<CopyBtn text={MD.a7(a7)} id="a7" copied={copied} onCopy={copy} />}>
+          <div className="space-y-5">
+            <div>
+              <h4 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70">Claim red-flag audit</h4>
+              <div className="space-y-3">
+                {(a7.claimAudit || []).map((c, i) => (
+                  <div key={i} className="rounded-xl border border-hair bg-white p-4">
+                    <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                      <span className={cx("rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide", riskTone(c.riskLevel))}>{c.riskLevel} risk</span>
+                      {c.source && <span className="text-[11px] text-taupe">{c.source}</span>}
+                    </div>
+                    <p className="border-l-2 border-terra/40 pl-3 text-[13.5px] italic leading-relaxed text-taupe line-through decoration-terra/40">"{c.originalLine}"</p>
+                    <p className="mt-2 flex gap-1.5 text-[12px] leading-relaxed text-taupe"><Icon name="TriangleAlert" size={12} className="mt-0.5 shrink-0 text-terra" />{c.issue}</p>
+                    <p className="mt-2.5 rounded-lg border border-sage/25 bg-sagebg px-3 py-2.5 text-[13.5px] leading-relaxed text-ink">
+                      <span className="mr-1.5 inline-block align-middle text-sage"><Icon name="Check" size={12} /></span>"{c.compliantRewrite}"
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-3">
+              {[["In-video", "MonitorPlay", a7.disclosure?.inVideo], ["Spoken", "Mic", a7.disclosure?.spoken], ["Caption", "Hash", a7.disclosure?.caption]].map(([t, ic, items]) => (
+                <div key={t} className="rounded-xl border border-hair p-4">
+                  <h4 className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name={ic} size={11} />{t} disclosure</h4>
+                  <Bullets items={items} />
+                </div>
+              ))}
+            </div>
+            <div className="rounded-xl border border-hair bg-hair2/40 p-4">
+              <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="BadgeCheck" size={11} />Whitelisting & paid amplification</h4>
+              <div className="space-y-2.5">
+                {(a7.whitelisting || []).map((w, i) => (
+                  <div key={i} className="text-[13px] leading-relaxed"><span className="font-semibold text-ink">{w.platform} · </span><span className="text-taupe">{w.requirement}</span></div>
+                ))}
+              </div>
+              {a7.musicLicensing && <p className="mt-3 flex gap-1.5 border-t border-hair pt-3 text-[12.5px] leading-relaxed text-taupe"><Icon name="Music" size={12} className="mt-0.5 shrink-0 text-terra" />{a7.musicLicensing}</p>}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {a5 && (
+        <Card eyebrow="Agent 5" icon="Scissors" title="Retention Edit & Audio Blueprint"
+          action={<CopyBtn text={MD.a5(a5)} id="a5" copied={copied} onCopy={copy} />}>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {[
+              ["Cut pacing", "Scissors", a5.cutPacing, "terra"],
+              ["Speed ramps", "FastForward", a5.speedRamps, "terra"],
+              ["Voiceover EQ", "AudioLines", a5.voiceoverEQ, "sage"],
+              ["Ambient & levels", "Volume2", a5.ambientAudio, "sage"],
+              ["ASMR foley", "Ear", a5.asmrFoley, "sage"],
+              ["Captions & safe zones", "Captions", a5.captionStyling, "terra"]
+            ].map(([t, ic, items, acc]) => (
+              <div key={t} className="rounded-xl border border-hair p-4">
+                <h4 className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name={ic} size={11} />{t}</h4>
+                <Bullets items={items} accent={acc} />
+              </div>
+            ))}
+          </div>
+          {(a5.musicDirection || a5.exportSettings) && (
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              {a5.musicDirection && <div className="rounded-xl border border-hair bg-hair2/40 p-4"><h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70">Music direction</h4><p className="text-[13px] leading-relaxed text-ink/85">{a5.musicDirection}</p></div>}
+              {a5.exportSettings && <div className="rounded-xl border border-hair bg-hair2/40 p-4"><h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70">Export settings</h4><p className="text-[13px] leading-relaxed text-ink/85">{a5.exportSettings}</p></div>}
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ---------- TAB 5 : Pricing & Pitching ---------- */
+function TabPricing({ out, copied, copy }) {
+  const a9 = out.agent9, a6 = out.agent6;
+  if (!a9 && !a6) return <Empty icon="ReceiptText" title="Your quote lands here" body="Agent 9 builds the 3-tier rate card and scope guardrails; Agent 6 writes the captions and cold pitch." />;
+  return (
+    <div className="space-y-5">
+      {a9 && (
+        <Card eyebrow="Agent 9" icon="ReceiptText" title="Rate Card & Usage Rights"
+          action={<CopyBtn text={MD.a9(a9)} id="a9" copied={copied} onCopy={copy} />}>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {(a9.tiers || []).map((t, i) => (
+              <div key={i} className={cx("flex flex-col rounded-2xl border p-5", i === 1 ? "border-terra/35 bg-terrabg/50 shadow-soft" : "border-hair bg-white")}>
+                {i === 1 && <span className="mb-2 self-start rounded-full bg-terra px-2.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-white">Recommended</span>}
+                <h4 className="font-serif text-[20px] leading-tight text-ink">{t.tier}</h4>
+                <p className="mt-2 font-serif text-[30px] leading-none text-terra">{t.priceRange}</p>
+                <ul className="mt-4 flex-1 space-y-2">
+                  {(t.includes || []).map((x, j) => (
+                    <li key={j} className="flex gap-2 text-[12.5px] leading-relaxed text-ink/85">
+                      <Icon name="Check" size={12} className="mt-0.5 shrink-0 text-sage" />{x}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-4 space-y-2 border-t border-hair pt-3.5">
+                  <KV k="Usage rights" v={t.usageRights} />
+                  <KV k="Term" v={t.term} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-5 grid gap-3 lg:grid-cols-3">
+            {(a9.guardrails || []).map((g, i) => (
+              <div key={i} className="rounded-xl border border-hair bg-hair2/40 p-4">
+                <h5 className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-ink"><Icon name="ShieldAlert" size={12} className="text-terra" />{g.title}</h5>
+                <p className="text-[12px] leading-relaxed text-taupe">{g.clause}</p>
+              </div>
+            ))}
+          </div>
+          {a9.negotiationNote && (
+            <p className="mt-4 flex gap-2 rounded-xl border border-sage/25 bg-sagebg p-4 text-[13px] leading-relaxed text-ink/85">
+              <Icon name="Handshake" size={14} className="mt-0.5 shrink-0 text-sage" />{a9.negotiationNote}
+            </p>
+          )}
+        </Card>
+      )}
+
+      {a6 && (
+        <Card eyebrow="Agent 6" icon="Send" title="Captions, Portfolio & Cold Pitch"
+          action={<CopyBtn text={MD.a6(a6)} id="a6" copied={copied} onCopy={copy} />}>
+          <div className="space-y-4">
+            <div className="rounded-xl border border-hair p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-3">
+                <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="MessageSquareQuote" size={11} />Organic repost caption</h4>
+                <CopyBtn text={a6.repostCaption} id="cap" copied={copied} onCopy={copy} label="Copy" />
+              </div>
+              <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-ink">{a6.repostCaption}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-hair2 pt-3">
+                {(a6.seoKeywords || []).map((k, i) => (
+                  <span key={i} className="rounded-full border border-hair bg-hair2/60 px-2.5 py-1 text-[11px] text-ink/75">{k}</span>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-hair p-4">
+                <div className="mb-2.5 flex items-center justify-between gap-3">
+                  <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="BookOpen" size={11} />Portfolio blurb</h4>
+                  <CopyBtn text={a6.portfolioBlurb} id="pb" copied={copied} onCopy={copy} label="Copy" />
+                </div>
+                <p className="font-serif text-[16.5px] leading-snug text-ink">{a6.portfolioBlurb}</p>
+              </div>
+              <div className="rounded-xl border border-hair p-4">
+                <div className="mb-2.5 flex items-center justify-between gap-3">
+                  <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="Mail" size={11} />Cold pitch</h4>
+                  <CopyBtn text={`Subject: ${a6.coldPitch?.subject || ""}\n\n${a6.coldPitch?.body || ""}`} id="cp" copied={copied} onCopy={copy} label="Copy" />
+                </div>
+                <p className="text-[12px] text-taupe"><span className="font-semibold text-ink">Subject:</span> {a6.coldPitch?.subject}</p>
+                <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-ink/90">{a6.coldPitch?.body}</p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-hair bg-hair2/40 p-4">
+              <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70"><Icon name="Crosshair" size={11} />Non-competing brands to pitch</h4>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {(a6.targetBrands || []).map((t, i) => (
+                  <div key={i} className="rounded-lg border border-hair bg-white p-3">
+                    <p className="text-[12.5px] font-semibold text-ink">{t.name}</p>
+                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-taupe">{t.why}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   APP
+   ══════════════════════════════════════════════════════════════════ */
+function App() {
+  const [creds, setCreds]     = useState({ keys: {}, models: {}, cfAccount: "" });
+  const [provider, setProvider] = useState("gemini");
+  const [modal, setModal]     = useState(false);
+  const [brief, setBrief]     = useState(EMPTY_BRIEF);
+  const [out, setOut]         = useState({});
+  const [busy, setBusy]       = useState(false);
+  const [activeAgent, setActiveAgent] = useState(0);
+  const [doneUpTo, setDoneUpTo] = useState(0);
+  const [error, setError]     = useState("");
+  const [tab, setTab]         = useState(0);
+  const [checked, setChecked] = useState({});
+  const [isDemo, setIsDemo]   = useState(false);
+  const [copied, copy]        = useCopy();
+  const [sidebar, setSidebar] = useState(true);
+  const tick = useRef(null);
+  const outRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS.creds);
+      if (raw) {
+        const c = JSON.parse(raw);
+        setCreds({ keys: c.keys || {}, models: c.models || {}, cfAccount: c.cfAccount || "" });
+      } else {
+        const legacy = localStorage.getItem(LS.key);           // migrate the old single-key store
+        const legacyProv = localStorage.getItem(LS.prov) || "gemini";
+        if (legacy) setCreds({ keys: { [legacyProv]: legacy }, models: {}, cfAccount: "" });
+      }
+      const p = localStorage.getItem(LS.prov); if (p && PROVIDER_BY_ID[p]) setProvider(p);
+      const b = localStorage.getItem(LS.brief); if (b) setBrief({ ...EMPTY_BRIEF, ...JSON.parse(b) });
+      const s = localStorage.getItem(LS.shots); if (s) setChecked(JSON.parse(s));
+    } catch (e) {}
+  }, []);
+  useEffect(() => { try { localStorage.setItem(LS.creds, JSON.stringify(creds)); } catch (e) {} }, [creds]);
+  useEffect(() => { try { localStorage.setItem(LS.prov, provider); } catch (e) {} }, [provider]);
+  useEffect(() => { try { localStorage.setItem(LS.brief, JSON.stringify(brief)); } catch (e) {} }, [brief]);
+  useEffect(() => { try { localStorage.setItem(LS.shots, JSON.stringify(checked)); } catch (e) {} }, [checked]);
+
+  const toggleShot = id => setChecked(c => ({ ...c, [id]: !c[id] }));
+  const resetChecks = () => setChecked({});
+
+  const stepThrough = (from, to, ms = 6500) => {
+    clearInterval(tick.current);
+    let cur = from;
+    setActiveAgent(cur);
+    tick.current = setInterval(() => {
+      if (cur < to) { cur += 1; setActiveAgent(cur); setDoneUpTo(cur - 1); }
+    }, ms);
+  };
+
+  /* Demo run — the same staged sequence, served from DEMO_SUITE. No API key needed. */
+  const runDemo = async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    setBrief(SAMPLE_BRIEF); setIsDemo(true);
+    setBusy(true); setError(""); setOut({}); setDoneUpTo(0); setTab(0); setChecked({});
+    const parts = [[1, 3, DEMO_SUITE.partA], [4, 6, DEMO_SUITE.partB], [7, 9, DEMO_SUITE.partC]];
+    for (const [from, to, data] of parts) {
+      stepThrough(from, to, 520);
+      await wait(1750);
+      clearInterval(tick.current);
+      setDoneUpTo(to);
+      setOut(o => ({ ...o, ...data }));
+    }
+    setActiveAgent(0); setBusy(false);
+    if (window.innerWidth < 1024) setSidebar(false);
+    setTimeout(() => outRef.current && outRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+  };
+
+  const activeKey = (creds.keys || {})[provider] || "";
+
+  const generate = async () => {
+    if (!activeKey) { setModal(true); return; }
+    setIsDemo(false);
+    setBusy(true); setError(""); setOut({}); setDoneUpTo(0); setTab(0);
+    const sys = masterSystemPrompt(brief);
+    try {
+      stepThrough(1, 3);
+      const A = await runModel(provider, creds, sys, promptA(brief));
+      clearInterval(tick.current); setDoneUpTo(3);
+      setOut(o => ({ ...o, ...A }));
+
+      stepThrough(4, 6);
+      const B = await runModel(provider, creds, sys, promptB(brief, A));
+      clearInterval(tick.current); setDoneUpTo(6);
+      setOut(o => ({ ...o, ...B }));
+      setChecked({});
+
+      stepThrough(7, 9);
+      const C = await runModel(provider, creds, sys, promptC(brief, A));
+      clearInterval(tick.current); setDoneUpTo(9); setActiveAgent(0);
+      setOut(o => ({ ...o, ...C }));
+      setBusy(false);
+      if (window.innerWidth < 1024) setSidebar(false);
+      setTimeout(() => outRef.current && outRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+    } catch (e) {
+      clearInterval(tick.current);
+      setBusy(false); setActiveAgent(0);
+      setError((e && e.message) || "Something went wrong. Check your API key and try again.");
+    }
+  };
+
+  const hasOutput = Object.keys(out).length > 0;
+  const fullMd = useMemo(() => hasOutput ? buildFullMarkdown(brief, out) : "", [out, brief, hasOutput]);
+  const exportMd = () => {
+    const slug = (brief.productName || "production-sheet").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+    downloadText(`${slug || "ugc"}-production-sheet.md`, fullMd);
+  };
+
+  return (
+    <div className="min-h-screen bg-cream">
+      {/* TOP BAR */}
+      <header className="sticky top-0 z-40 border-b border-hair bg-cream/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white"><Icon name="Clapperboard" size={16} /></span>
+            <div className="min-w-0">
+              <h1 className="truncate font-serif text-[23px] leading-none text-ink">UGC Studio Engine</h1>
+              <p className="mt-0.5 hidden text-[11px] tracking-wide text-taupe sm:block">Nine-agent creative agency · brief in, production suite out</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button onClick={() => { setBrief(SAMPLE_BRIEF); setError(""); }} disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-full border border-hair bg-white px-3.5 py-2 text-[12px] font-medium text-taupe shadow-soft transition hover:border-terra/40 hover:text-terra disabled:opacity-50">
+              <Icon name="FileText" size={13} /><span className="hidden sm:inline">Load Sample Brief</span><span className="sm:hidden">Sample</span>
+            </button>
+            <button onClick={runDemo} disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-full border border-sage/35 bg-sagebg px-3.5 py-2 text-[12px] font-semibold text-sage shadow-soft transition hover:border-sage/55 disabled:opacity-50">
+              <Icon name="Play" size={13} /><span className="hidden sm:inline">Run Demo</span><span className="sm:hidden">Demo</span>
+            </button>
+            <button onClick={() => setModal(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-hair bg-white px-3.5 py-2 text-[12px] font-medium text-ink shadow-soft transition hover:border-terra/40">
+              <span className={cx("h-1.5 w-1.5 rounded-full", activeKey ? "bg-sage" : "bg-hair")} />
+              <Icon name="Settings2" size={13} className="text-taupe" />
+              <span className="hidden sm:inline">API Key Settings</span><span className="sm:hidden">Key</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8">
+        <div className="grid gap-7 lg:grid-cols-[minmax(340px,400px)_1fr]">
+          {/* BRIEF */}
+          <div className={cx("lg:block", sidebar ? "block" : "hidden")}>
+            <div className="mb-4 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-terra">The Brief</p>
+                <h2 className="font-serif text-[27px] leading-tight text-ink">Build your brief</h2>
+              </div>
+              {hasOutput && (
+                <button onClick={() => setSidebar(false)} className="rounded-full border border-hair bg-white px-3 py-1.5 text-[11px] font-medium text-taupe lg:hidden">Hide</button>
+              )}
+            </div>
+            <BriefBuilder brief={brief} setBrief={setBrief} onGenerate={generate} busy={busy}
+              hasKey={!!activeKey} onOpenKeys={() => setModal(true)} />
+          </div>
+
+          {/* OUTPUT */}
+          <div ref={outRef} className="min-w-0">
+            {!sidebar && (
+              <button onClick={() => setSidebar(true)} className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-hair bg-white px-3.5 py-2 text-[12px] font-medium text-taupe lg:hidden">
+                <Icon name="SlidersHorizontal" size={12} />Edit brief
+              </button>
+            )}
+
+            {busy || (error && !hasOutput) ? (
+              <AgentProgress activeAgent={activeAgent} doneUpTo={doneUpTo} error={error} />
+            ) : !hasOutput ? (
+              <div className="paper rounded-3xl border border-hair bg-white/60 p-8 sm:p-12">
+                <div className="mx-auto max-w-lg text-center">
+                  <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-hair bg-white text-terra shadow-soft">
+                    <Icon name="Sparkles" size={22} />
+                  </div>
+                  <h2 className="font-serif text-[34px] leading-tight text-ink">One brief in. A full production suite out.</h2>
+                  <p className="mx-auto mt-3 max-w-md text-[13.5px] leading-relaxed text-taupe">
+                    Nine specialist agents run in sequence — strategy, hooks, timestamped scripts, a batched macro shot list,
+                    the edit blueprint, FTC compliance, an A/B remix matrix, your rate card and the cold pitch that wins the next deal.
+                  </p>
+                  <div className="mt-7 grid gap-2 text-left sm:grid-cols-3">
+                    {AGENTS.map(a => (
+                      <div key={a.n} className="flex items-center gap-2 rounded-xl border border-hair bg-white px-3 py-2.5">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-hair2 text-[10px] font-semibold text-taupe">{a.n}</span>
+                        <span className="truncate text-[11.5px] font-medium text-ink/80">{a.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+                    <button onClick={runDemo} disabled={busy}
+                      className="inline-flex items-center gap-2 rounded-full bg-sage px-5 py-2.5 text-[13px] font-semibold text-white shadow-soft transition hover:bg-sage/85 disabled:opacity-50">
+                      <Icon name="Play" size={13} />Run the demo — no API key needed
+                    </button>
+                    <button onClick={() => setBrief(SAMPLE_BRIEF)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-hair bg-white px-5 py-2.5 text-[13px] font-medium text-taupe transition hover:border-terra/40 hover:text-terra">
+                      <Icon name="FileText" size={13} />Just load the sample brief
+                    </button>
+                  </div>
+                  <p className="mt-3 text-[11.5px] leading-relaxed text-taupe">The demo fills every tab with a finished suite for a sample serum brief, so you can click through the whole tool before connecting a model.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="fade-in">
+                {/* Export + tabs */}
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-terra">Production Suite</p>
+                      {isDemo && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sage/30 bg-sagebg px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-sage">
+                          <Icon name="Play" size={9} />Demo output
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="font-serif text-[27px] leading-tight text-ink">{brief.productName}</h2>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CopyBtn text={fullMd} id="full" copied={copied} onCopy={copy} label="Copy All" />
+                    <button onClick={exportMd}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-[12px] font-semibold text-white shadow-soft transition hover:bg-ink/85">
+                      <Icon name="Download" size={13} />Export Full Production Sheet
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sticky top-[61px] z-30 -mx-5 mb-5 border-b border-hair bg-cream/90 px-5 py-2 backdrop-blur-md sm:-mx-8 sm:px-8">
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                    {TABS.map(t => (
+                      <button key={t.id} onClick={() => setTab(t.id)}
+                        className={cx("group flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 transition-all",
+                          tab === t.id ? "border-ink bg-ink text-white shadow-soft" : "border-hair bg-white text-taupe hover:border-taupe/30 hover:text-ink")}>
+                        <Icon name={t.icon} size={13} />
+                        <span className="text-left">
+                          <span className="block text-[12.5px] font-semibold leading-tight">{t.label}</span>
+                          <span className={cx("block text-[9.5px] uppercase tracking-[0.1em]", tab === t.id ? "text-white/60" : "text-taupe/70")}>{t.sub}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="mb-4 flex gap-2.5 rounded-xl border border-terra/25 bg-terrabg p-4 text-[12.5px] leading-relaxed text-terradk">
+                    <Icon name="TriangleAlert" size={14} className="mt-0.5 shrink-0" />
+                    <span>{error} — the agents that completed are shown below.</span>
+                  </div>
+                )}
+
+                <div key={tab} className="fade-in">
+                  {tab === 0 && <TabStrategy out={out} copied={copied} copy={copy} />}
+                  {tab === 1 && <TabScripts  out={out} copied={copied} copy={copy} />}
+                  {tab === 2 && <TabShots    out={out} copied={copied} copy={copy} checked={checked} toggle={toggleShot} resetChecks={resetChecks} />}
+                  {tab === 3 && <TabEdit     out={out} copied={copied} copy={copy} />}
+                  {tab === 4 && <TabPricing  out={out} copied={copied} copy={copy} />}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <footer className="mt-12 border-t border-hair pt-6 text-center text-[11.5px] text-taupe">
+          UGC Studio Engine · Your API key stays in this browser's localStorage. Rate cards are starting points, not legal or financial advice — confirm usage terms in writing before you sign.
+        </footer>
+      </main>
+
+      <ApiModal open={modal} onClose={() => setModal(false)} creds={creds} setCreds={setCreds}
+        provider={provider} setProvider={setProvider} />
+    </div>
+  );
+}
+
+/* Never leave the viewer staring at a blank page if something throws. */
+class Boundary extends React.Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="mx-auto max-w-lg px-6 py-20 text-center">
+        <h1 className="font-serif text-[28px] text-ink">UGC Studio Engine hit an error</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-taupe">Reload the page to start over. If it keeps happening, the message below is the detail worth reporting.</p>
+        <pre className="mt-4 overflow-x-auto rounded-xl border border-hair bg-white p-4 text-left font-mono text-[11.5px] text-terradk">{String(this.state.err && this.state.err.message || this.state.err)}</pre>
+      </div>
+    );
+  }
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <Boundary><App /></Boundary>
+);
+</script>
+</body>
+</html>
